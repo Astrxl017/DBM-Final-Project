@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="stylesheet.css">
+  <title>Anna Johnson Flooring - Project 2</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 20px; }
+    section { margin-bottom: 24px; border: 1px solid #ccc; padding: 14px; border-radius: 4px; }
+    input, select, textarea, button { margin: 4px; padding: 6px; }
+    .room-row { border: 1px dashed #999; padding: 8px; margin: 8px 0; background: #fafafa; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+    th, td { border: 1px solid #ccc; padding: 8px; text-align: left; }
+    th { background-color: #f2f2f2; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Anna Johnson Flooring Sales &amp; Installation</h1>
+
+    <!-- ===================================================== -->
+    <!-- PARTNER A SECTIONS                                    -->
+    <!-- ===================================================== -->
+
+    <!-- 1. Client Registration -->
+    <section>
+      <h3>1. Client Registration</h3>
+      <input type="text" id="reg-first-name" placeholder="First Name" />
+      <input type="text" id="reg-last-name" placeholder="Last Name" />
+      <input type="text" id="reg-address" placeholder="Address" />
+      <input type="text" id="reg-phone" placeholder="Phone Number" />
+      <input type="email" id="reg-email" placeholder="Email" />
+      <input type="password" id="reg-password" placeholder="Password" />
+      <br />
+      <input type="text" id="reg-cc-num" placeholder="Credit Card Number" />
+      <input type="text" id="reg-cc-exp" placeholder="Expiry (MM/YY)" />
+      <input type="text" id="reg-cc-cvv" placeholder="CVV" />
+      <button id="btn-register">Register Client</button>
+    </section>
+
+    <!-- 2. Client Sign-In -->
+    <section>
+      <h3>2. Client Sign-In</h3>
+      <input type="email" id="login-email" placeholder="Email" />
+      <input type="password" id="login-password" placeholder="Password" />
+      <button id="btn-signin">Sign In</button>
+      <span id="signin-status" style="margin-left: 10px; font-weight: bold;"></span>
+    </section>
+
+    <!-- 3. Flooring Product Catalog (Anna) -->
+    <section>
+      <h3>3. Flooring Product Catalog (Anna)</h3>
+      <input type="hidden" id="prod-edit-id" value="" />
+      <input type="text" id="prod-name" placeholder="Product Name" />
+      <select id="prod-category">
+        <option value="Hardwood">Hardwood</option>
+        <option value="Engineered Wood">Engineered Wood</option>
+        <option value="Laminate">Laminate</option>
+        <option value="Vinyl Plank">Vinyl Plank</option>
+        <option value="Ceramic Tile">Ceramic Tile</option>
+        <option value="Porcelain Tile">Porcelain Tile</option>
+        <option value="Carpet">Carpet</option>
+        <option value="Other">Other</option>
+      </select>
+      <input type="text" id="prod-brand" placeholder="Brand / Manufacturer" />
+      <input type="text" id="prod-style" placeholder="Material / Style" />
+      <input type="text" id="prod-color" placeholder="Color" />
+      <br />
+      <input type="number" id="prod-price" placeholder="Unit Price" step="0.01" />
+      <select id="prod-unit">
+        <option value="sq. ft.">sq. ft.</option>
+        <option value="box">box</option>
+        <option value="piece">piece</option>
+      </select>
+      <input type="text" id="prod-dimensions" placeholder='Dimensions (e.g. 12" x 24")' />
+      <input type="number" id="prod-sqft-box" placeholder="Sq. Ft. per Box" step="0.01" />
+      <input type="text" id="prod-desc" placeholder="Optional Description" />
+      <button id="btn-save-product">Add Product</button>
+      <button id="btn-cancel-edit" style="display:none;">Cancel Edit</button>
+
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Product Name</th>
+            <th>Category</th>
+            <th>Brand</th>
+            <th>Color</th>
+            <th>Price</th>
+            <th>Dimensions</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="catalog-table-body"></tbody>
+      </table>
+    </section>
+
+    <!-- 4. Submit Multi-Room Flooring Project Request -->
+    <section>
+      <h3>4. Submit Flooring Project Request</h3>
+      <input type="number" id="req-client-id" placeholder="Client ID (auto-filled on sign-in)" />
+      <input type="text" id="req-address" placeholder="Service Address" style="width: 260px;" />
+      <label>Preferred Start:</label>
+      <input type="date" id="req-start-date" />
+      <label>Preferred End:</label>
+      <input type="date" id="req-end-date" />
+      <input type="number" id="req-budget" placeholder="Proposed Budget ($)" step="0.01" />
+      <br />
+      <textarea id="req-notes" rows="2" cols="60" placeholder="Optional notes (e.g., 'Need waterproof flooring for basement', 'I have two dogs')"></textarea>
+      <br />
+      <label>Upload Photos (up to 5):</label>
+      <input type="file" id="req-photos" multiple accept="image/*" />
+
+      <h4>Rooms / Flooring Areas</h4>
+      <div id="rooms-container"></div>
+      <button type="button" id="btn-add-room">+ Add Another Room</button>
+      <span id="total-sqft-display" style="margin-left: 14px; font-weight: bold;">Total Requested Sq. Ft.: 0</span>
+      <br /><br />
+      <button type="button" id="btn-submit-request">Submit Project Request</button>
+      <button type="button" id="btn-view-requests">View All Submitted Requests</button>
+    </section>
+
+    <!-- 5. Anna Johnson's Dashboard (Dylan Queries) -->
+    <section>
+      <h3>5. Anna Johnson's Dashboard — Partner A Queries</h3>
+      <button id="btn-q1">Q1: Best Customers</button>
+      <button id="btn-q2">Q2: Window Shoppers</button>
+      <button id="btn-q4">Q4: Inactive Clients</button>
+      <button id="btn-q6">Q6: Most Popular Materials</button>
+      <button id="btn-q7">Q7: Material Cost Analysis (10%+ Over)</button>
+
+      <h4 id="result-title">Query Results</h4>
+      <table id="result-table">
+        <thead id="result-table-head"></thead>
+        <tbody id="result-table-body"></tbody>
+      </table>
+    </section>
+
+    <!-- ===================================================== -->
+    <!-- Mahim (Quotes, Orders, Billing, Q3,5,8,9,10) -->
+    <!-- ===================================================== -->
+    
+
+
+    
+
+  </main>
+  <script src="index.js"></script>
+</body>
+</html>
