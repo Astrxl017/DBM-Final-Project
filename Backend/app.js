@@ -7,6 +7,7 @@ const dotenv = require('dotenv');
 dotenv.config();
 
 const dbService = require('./dbService');
+const db = dbService.getDbServiceInstance();
 
 const app = express();
 app.use(cors());
@@ -22,7 +23,11 @@ app.use('/uploads', express.static(uploadDir));
 
 // Multer config for up to 5 project photos
 const storage = multer.diskStorage({
-    destination: (req, file, cb) => cb(null, uploadDir),
+
+    destination: (req, file, cb) => {
+        fs.mkdirSync(uploadDir, { recursive: true });
+        cb(null, uploadDir);
+    },
     filename: (req, file, cb) => cb(null, `${Date.now()}-${file.originalname.replace(/\s+/g, '_')}`)
 });
 const upload = multer({ storage, limits: { files: 5 } });
@@ -219,19 +224,6 @@ app.post('/quotes', async (req, res) => {
 
 
 
-// =====================================================================
-// ISSUE #8: QUOTE NEGOTIATION & HISTORY ROUTES
-// =====================================================================
-
-// Create initial quote or revised quote version.
-app.post('/quotes', async (req, res) => {
-    try {
-        const result = await db.createQuote(req.body);
-        res.json({ success: true, data: result });
-    } catch (err) {
-        res.status(400).json({ success: false, error: err.message });
-    }
-});
 
 // Get every quote version for a request.
 app.get('/requests/:id/quote-history', async (req, res) => {
@@ -572,7 +564,10 @@ app.post('/bills/:id/pay', async (req, res) => {
 
 
 
-
+app.use((err, req, res, next) => {
+    console.error('Server error:', err);
+    res.status(err.status || 500).json({ success: false, error: err.message });
+});
 
 
 

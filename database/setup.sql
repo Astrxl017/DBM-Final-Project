@@ -159,18 +159,23 @@ CREATE TABLE Bills (
     adjustment_reason TEXT NULL,
     status ENUM('unpaid', 'paid', 'disputed', 'revised') NOT NULL DEFAULT 'unpaid',
     generated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (order_id) REFERENCES Orders(order_id) ON DELETE CASCADE
+    FOREIGN KEY (order_id) REFERENCES Orders(order_id) ON DELETE CASCADE,
     UNIQUE (order_id, version_number)
 );
 
 -- 12. Bill Dispute & Contractor Response Log (Append-only)
+DROP TABLE IF EXISTS BillDisputes;
+
 CREATE TABLE BillDisputes (
     dispute_id INT AUTO_INCREMENT PRIMARY KEY,
     bill_id INT NOT NULL,
-    sender ENUM('client', 'contractor') NOT NULL,
-    note TEXT NOT NULL,
+    client_id INT NOT NULL,
+    dispute_reason TEXT NOT NULL,
+    contractor_response TEXT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (bill_id) REFERENCES Bills(bill_id) ON DELETE CASCADE
+    responded_at DATETIME NULL,
+    FOREIGN KEY (bill_id) REFERENCES Bills(bill_id) ON DELETE CASCADE,
+    FOREIGN KEY (client_id) REFERENCES Clients(client_id) ON DELETE CASCADE
 );
 
 -- 13. Payments
