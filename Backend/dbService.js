@@ -27,13 +27,10 @@ class DbService {
     async registerClient(data) {
         const sql = `
             INSERT INTO clients
-                (first_name, last_name, address, phone, email, password_hash, card_last4, card_expiration)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                (first_name, last_name, address, phone, email, password_hash, credit_card_number, credit_card_expiration, credit_card_cvv)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         `;
 
-        // Extract last 4 digits if full card number was sent
-        const rawCard = String(data.card_last4 ?? data.credit_card_number ?? '').trim();
-        const cardLast4 = rawCard.slice(-4);
 
         const [result] = await pool.execute(sql, [
             data.first_name ?? null,
@@ -42,8 +39,9 @@ class DbService {
             data.phone ?? null,
             data.email ?? null,
             data.password_hash ?? data.password ?? null,
-            cardLast4 || null,
-            data.card_expiration ?? data.credit_card_expiry ?? null
+            data.credit_card_number ?? null,
+            data.credit_card_expiration ?? data.credit_card_expiry ?? null,
+            data.credit_card_cvv ?? null
         ]);
         return { client_id: result.insertId };
     }
@@ -621,6 +619,13 @@ class DbService {
 
             const versionNumber = versionRows[0].next_version;
 
+
+            await conn.execute(
+                `UPDATE Quotes
+                SET status = 'superseded'
+                WHERE request_id = ? AND status IN ('sent', 'countered')`,
+                [requestId]
+            );
             const [quoteResult] = await conn.execute(`
                 INSERT INTO Quotes (
                     request_id,
@@ -681,6 +686,16 @@ class DbService {
                 WHERE request_id = ?
             `, [requestId]);
 
+            if (note) {
+                await conn.execute(
+                    `INSERT INTO NegotiationMessages
+                        (request_id, quote_id, sender, message_text, proposed_price)
+                    VALUES (?, ?, 'contractor', ?, ?)`,
+                    [requestId, quoteId, note, totalQuotedPrice]
+                );
+            }
+            
+
             await conn.commit();
 
             return {
@@ -711,166 +726,8 @@ class DbService {
 
 // Create a new quote version.
 // This method is used for both Anna's initial quote and revised quotes.
-async createQuote(data) {
-    const conn = await pool.getConnection();
 
-    try {
-        await conn.beginTransaction();
-
-        const requestId = Number(data.request_id);
-
-        if (!requestId || !Array.isArray(data.items) || data.items.length === 0) {
-            throw new Error('A request ID and at least one quote line item are required.');
-        }
-
-        const [requests] = await conn.execute(
-            `SELECT request_id FROM ProjectRequests WHERE request_id = ? FOR UPDATE`,
-            [requestId]
-        );
-
-        if (!requests.length) {
-            throw new Error('Project request not found.');
-        }
-
-        // Do not create another quote after the request has been finalized.
-        const [requestStatus] = await conn.execute(
-            `SELECT status FROM ProjectRequests WHERE request_id = ?`,
-            [requestId]
-        );
-
-        if (['accepted', 'rejected', 'canceled'].includes(requestStatus[0].status)) {
-            throw new Error('This project request is already closed.');
-        }
-
-        const [versions] = await conn.execute(
-            `SELECT COALESCE(MAX(version_number), 0) AS latest_version
-             FROM Quotes
-             WHERE request_id = ?`,
-            [requestId]
-        );
-
-        const nextVersion = Number(versions[0].latest_version) + 1;
-
-        const materialCost = Number(data.estimated_material_cost || 0);
-        const laborCost = Number(data.estimated_labor_cost || 0);
-        const otherCharges = Number(data.other_charges_discounts || 0);
-        const total = materialCost + laborCost + otherCharges;
-        const waste = Number(data.waste_percentage ?? 10);
-
-        if (
-            !Number.isFinite(materialCost) || materialCost < 0 ||
-            !Number.isFinite(laborCost) || laborCost < 0 ||
-            !Number.isFinite(otherCharges) ||
-            !Number.isFinite(waste) || waste < 0 ||
-            !Number.isFinite(total) || total < 0
-        ) {
-            throw new Error('Quote amounts and waste percentage must be valid numbers.');
-        }
-
-        if (!data.proposed_install_date) {
-            throw new Error('A proposed installation date is required.');
-        }
-
-        // Preserve the previous quote records, but mark the prior active
-        // quote as superseded when a new version is issued.
-        await conn.execute(
-            `UPDATE Quotes
-             SET status = 'superseded'
-             WHERE request_id = ?
-               AND status IN ('sent', 'countered')`,
-            [requestId]
-        );
-
-        const [quoteResult] = await conn.execute(
-            `INSERT INTO Quotes
-                (request_id, version_number, waste_percentage,
-                 estimated_material_cost, estimated_labor_cost,
-                 other_charges_discounts, total_quoted_price,
-                 proposed_install_date, note, status)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'sent')`,
-            [
-                requestId,
-                nextVersion,
-                waste,
-                materialCost,
-                laborCost,
-                otherCharges,
-                total,
-                data.proposed_install_date,
-                data.note || null
-            ]
-        );
-
-        const quoteId = quoteResult.insertId;
-
-        for (const item of data.items) {
-            const quantity = Number(item.quantity);
-            const unitCost = Number(item.unit_cost);
-            const subtotal = Number(
-                item.subtotal ?? quantity * unitCost
-            );
-
-            if (
-                !item.item_type ||
-                !item.description ||
-                !Number.isFinite(quantity) || quantity < 0 ||
-                !Number.isFinite(unitCost) || unitCost < 0 ||
-                !Number.isFinite(subtotal) || subtotal < 0
-            ) {
-                throw new Error('One or more quote line items contain invalid values.');
-            }
-
-            await conn.execute(
-                `INSERT INTO QuoteItems
-                    (quote_id, room_id, product_id, item_type,
-                     description, quantity, unit_cost, subtotal)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-                [
-                    quoteId,
-                    item.room_id || null,
-                    item.product_id || null,
-                    item.item_type,
-                    item.description,
-                    quantity,
-                    unitCost,
-                    subtotal
-                ]
-            );
-        }
-
-        await conn.execute(
-            `UPDATE ProjectRequests
-             SET status = 'quoted'
-             WHERE request_id = ?`,
-            [requestId]
-        );
-
-        // Every quote sent by Anna also creates a permanent history message.
-        if (data.note && String(data.note).trim()) {
-            await conn.execute(
-                `INSERT INTO NegotiationMessages
-                    (request_id, quote_id, sender, message_text, proposed_price)
-                 VALUES (?, ?, 'contractor', ?, ?)`,
-                [requestId, quoteId, String(data.note).trim(), total]
-            );
-        }
-
-        await conn.commit();
-
-        return {
-            quote_id: quoteId,
-            request_id: requestId,
-            version_number: nextVersion,
-            total_quoted_price: total
-        };
-    } catch (err) {
-        await conn.rollback();
-        throw err;
-    } finally {
-        conn.release();
-    }
-}
-
+       
 // Retrieve every quote version and its line items for a request.
 async getQuoteHistory(requestId) {
     const [quotes] = await pool.execute(

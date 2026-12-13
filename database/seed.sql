@@ -1,7 +1,7 @@
 USE flooring_db;
 
 -- Clients (active payers, window shoppers, overdue payers, fast payers, and an inactive client)
-INSERT INTO Clients (first_name, last_name, address, phone, email, password_hash, credit_card_number, credit_card_expiry, credit_card_cvv, registered_at) VALUES
+INSERT INTO Clients (first_name, last_name, address, phone, email, password_hash, credit_card_number, credit_card_expiration, credit_card_cvv, registered_at) VALUES
 ('Alice', 'Miller', '101 Maple St, Detroit, MI', '313-555-0101', 'alice@example.com', 'pass123', '4111222233334444', '08/28', '123', '2026-01-10 10:00:00'),
 ('Bob', 'Davis', '202 Oak Ave, Dearborn, MI', '313-555-0102', 'bob@example.com', 'pass123', '4222333344445555', '09/28', '456', '2026-01-15 11:30:00'),
 ('Charlie', 'Wilson', '303 Pine Rd, Livonia, MI', '734-555-0103', 'charlie@example.com', 'pass123', '4333444455556666', '10/28', '789', '2026-02-01 09:15:00'),

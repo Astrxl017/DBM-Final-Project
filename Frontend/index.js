@@ -313,6 +313,9 @@ document.querySelector('#btn-submit-request').addEventListener('click', async ()
     } else {
         alert(`Request failed: ${json.error}`);
     }
+
+    await loadQuoteRequests();
+    await loadNegotiationRequests();
 });
 
 document.querySelector('#btn-view-requests').addEventListener('click', async () => {
