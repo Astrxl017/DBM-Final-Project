@@ -142,6 +142,711 @@
     <!-- ===================================================== -->
     
 
+    
+<!-- ===================================================== -->
+<!-- ITEMIZED QUOTE BUILDER (ANNA)                         -->
+<!-- ===================================================== -->
+
+<section id="quote-builder-section">
+
+    <h3>Itemized Quote Builder (Anna)</h3>
+
+    <p>
+        Select an incoming project request to review its details
+        and prepare an itemized flooring quote.
+    </p>
+
+    <div class="quote-toolbar">
+
+        <label>
+            Project Request:
+            <select id="quote-request-select">
+                <option value="">Select a project request</option>
+            </select>
+        </label>
+
+        <button type="button" id="btn-refresh-quote-requests">
+            Refresh Requests
+        </button>
+
+        <button type="button" id="btn-load-quote-request">
+            Load Request Details
+        </button>
+
+    </div>
+
+    <!-- Selected request information -->
+    <div id="quote-request-details" style="display:none;">
+
+        <h4>Project Request Information</h4>
+
+        <div id="quote-request-summary"></div>
+
+        <h4>Requested Rooms and Flooring Products</h4>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Room</th>
+                    <th>Dimensions</th>
+                    <th>Square Footage</th>
+                    <th>Selected Product</th>
+                    <th>Product Price</th>
+                </tr>
+            </thead>
+
+            <tbody id="quote-request-rooms-body"></tbody>
+        </table>
+
+        <hr>
+
+        <h4>Quote Configuration</h4>
+
+        <div class="quote-toolbar">
+
+            <label>
+                Waste Percentage:
+                <input
+                    type="number"
+                    id="quote-waste-percentage"
+                    value="10"
+                    min="0"
+                    max="100"
+                    step="0.5"
+                >
+            </label>
+
+            <label>
+                Proposed Installation Date:
+                <input
+                    type="date"
+                    id="quote-install-date"
+                    required
+                >
+            </label>
+
+        </div>
+
+        <p>
+            The waste percentage calculates the additional
+            flooring material needed for cutting and installation.
+        </p>
+
+        <button type="button" id="btn-generate-material-lines">
+            Generate Material Line Items From Rooms
+        </button>
+
+        <h4>Itemized Quote Line Items</h4>
+
+        <p>
+            Add materials, labor, removal, underlayment, trim,
+            stairs, delivery, and other charges or discounts.
+        </p>
+
+        <button type="button" id="btn-add-quote-line">
+            + Add Labor / Other Charge
+        </button>
+
+        <div id="quote-line-items-container"></div>
+
+        <h4>Quote Cost Summary</h4>
+
+        <table>
+            <tbody>
+                <tr>
+                    <th>Estimated Material Cost</th>
+                    <td id="quote-material-total">$0.00</td>
+                </tr>
+
+                <tr>
+                    <th>Estimated Labor Cost</th>
+                    <td id="quote-labor-total">$0.00</td>
+                </tr>
+
+                <tr>
+                    <th>Other Charges / Discounts</th>
+                    <td id="quote-other-total">$0.00</td>
+                </tr>
+
+                <tr>
+                    <th>Total Quoted Price</th>
+                    <td id="quote-grand-total">
+                        <strong>$0.00</strong>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+
+        <h4>Additional Quote Notes</h4>
+
+        <textarea
+            id="quote-note"
+            rows="3"
+            cols="60"
+            placeholder="Optional notes for the client..."
+        ></textarea>
+
+        <br><br>
+
+        <button type="button" id="btn-create-quote">
+            Create and Save Quote
+        </button>
+
+        <p id="quote-status" style="font-weight:bold;"></p>
+
+    </div>
+
+</section>
+
+
+
+
+
+
+
+<!-- ========================================================= -->
+<!-- ISSUE #8: QUOTE NEGOTIATION & HISTORY -->
+<!-- ========================================================= -->
+
+<section id="negotiation-section">
+    <h2>Quote Negotiation & History</h2>
+
+    <label for="negotiation-request-select">
+        Select Project Request:
+    </label>
+
+    <select id="negotiation-request-select">
+        <option value="">Select a project request</option>
+    </select>
+
+    <button type="button" id="btn-load-negotiation">
+        Load Negotiation
+    </button>
+
+    <h3>Quote History</h3>
+
+    <div id="quote-history">
+        <p>Select a project request to view its quote history.</p>
+    </div>
+
+    <h3>Negotiation Conversation</h3>
+
+    <div id="negotiation-messages">
+        <p>No conversation loaded.</p>
+    </div>
+
+    <h3>Send a Message or Counteroffer</h3>
+
+    <label for="negotiation-sender">Sending as:</label>
+    <select id="negotiation-sender">
+        <option value="client">Client</option>
+        <option value="contractor">Anna / Contractor</option>
+    </select>
+
+    <label for="negotiation-quote-select">Related Quote:</label>
+    <select id="negotiation-quote-select">
+        <option value="">No specific quote</option>
+    </select>
+
+    <label for="negotiation-message-text">Message:</label>
+    <textarea
+        id="negotiation-message-text"
+        rows="4"
+        placeholder="Enter a question, response, or counterproposal..."
+    ></textarea>
+
+    <label for="negotiation-proposed-price">
+        Proposed Price (optional):
+    </label>
+
+    <input
+        type="number"
+        id="negotiation-proposed-price"
+        min="0"
+        step="0.01"
+        placeholder="Example: 5500.00"
+    />
+
+    <button type="button" id="btn-send-negotiation">
+        Send Message
+    </button>
+
+    <p id="negotiation-status"></p>
+
+    <h3>Client Quote Decision</h3>
+
+    <button type="button" id="btn-accept-quote">
+        Accept Current Quote
+    </button>
+
+    <button type="button" id="btn-reject-quote">
+        Reject Current Quote
+    </button>
+
+    <button type="button" id="btn-cancel-negotiation">
+        Cancel Project Request
+    </button>
+</section>
+
+
+
+
+
+
+
+
+<!-- =================================================================
+     ISSUE #9: FLOORING ORDERS & INSTALLATION TRACKING
+================================================================== -->
+
+<section id="orders-installation-section">
+
+    <h2>Flooring Orders & Installation Tracking</h2>
+
+    <div>
+        <h3>Flooring Orders</h3>
+
+        <button type="button" id="btn-load-orders">
+            Load Orders
+        </button>
+
+        <br><br>
+
+        <label for="order-select">Select an Order:</label>
+
+        <select id="order-select">
+            <option value="">Select an order</option>
+        </select>
+
+        <button type="button" id="btn-view-order">
+            View Order
+        </button>
+    </div>
+
+    <hr>
+
+    <div>
+        <h3>Order Information</h3>
+
+        <div id="order-summary">
+            Select an order to view its information.
+        </div>
+    </div>
+
+    <hr>
+
+    <div>
+        <h3>Rooms and Areas</h3>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Room</th>
+                    <th>Length (ft.)</th>
+                    <th>Width (ft.)</th>
+                    <th>Square Footage</th>
+                    <th>Flooring Product</th>
+                    <th>Removal Required</th>
+                    <th>Installation Preference</th>
+                </tr>
+            </thead>
+
+            <tbody id="order-rooms-body"></tbody>
+        </table>
+    </div>
+
+    <hr>
+
+    <div>
+        <h3>Order Materials</h3>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Product</th>
+                    <th>Estimated Quantity</th>
+                    <th>Unit Price</th>
+                    <th>Actual Quantity Used</th>
+                </tr>
+            </thead>
+
+            <tbody id="order-materials-body"></tbody>
+        </table>
+    </div>
+
+    <hr>
+
+    <div>
+        <h3>Installation Progress</h3>
+
+        <label for="order-status">Order Status:</label>
+
+        <select id="order-status">
+            <option value="scheduled">Scheduled</option>
+            <option value="in_progress">In Progress</option>
+            <option value="completed">Completed</option>
+            <option value="canceled">Canceled</option>
+        </select>
+
+        <br><br>
+
+        <label for="actual-install-date">
+            Actual Installation Date:
+        </label>
+
+        <input type="date" id="actual-install-date">
+
+        <br><br>
+
+        <label for="completion-date">
+            Project Completion Date:
+        </label>
+
+        <input type="date" id="completion-date">
+
+        <br><br>
+
+        <label for="completion-notes">
+            Completion Notes:
+        </label>
+
+        <br>
+
+        <textarea
+            id="completion-notes"
+            rows="4"
+            cols="60"
+            placeholder="Enter installation or completion notes..."
+        ></textarea>
+
+        <br><br>
+
+        <button type="button" id="btn-save-order-progress">
+            Save Installation Information
+        </button>
+
+        <p id="order-status-message"></p>
+    </div>
+
+</section>
+
+
+
+
+
+<!-- =================================================================
+     ISSUE #10: BILLING & PAYMENT
+================================================================== -->
+
+<section id="billing-section">
+
+    <h2>Billing & Payment</h2>
+
+    <!-- =========================================================
+         ANNA: BILL GENERATION
+    ========================================================== -->
+
+    <div id="anna-billing-panel">
+
+        <h3>Generate a Bill</h3>
+
+        <label for="bill-order-id">Completed Order ID:</label>
+        <input
+            type="number"
+            id="bill-order-id"
+            min="1"
+            placeholder="Enter order ID"
+        >
+
+        <br><br>
+
+        <label for="bill-subtotal">Subtotal (optional):</label>
+        <input
+            type="number"
+            id="bill-subtotal"
+            min="0"
+            step="0.01"
+            placeholder="Defaults to agreed order price"
+        >
+
+        <br><br>
+
+        <label for="bill-adjustments">
+            Additional Charges / Discounts:
+        </label>
+
+        <input
+            type="number"
+            id="bill-adjustments"
+            step="0.01"
+            value="0"
+        >
+
+        <p>
+            Positive values add charges.
+            Negative values represent discounts or credits.
+        </p>
+
+        <label for="bill-notes">Bill Notes:</label>
+
+        <br>
+
+        <textarea
+            id="bill-notes"
+            rows="3"
+            cols="60"
+            placeholder="Describe additional charges, repairs, discounts, or credits..."
+        ></textarea>
+
+        <br><br>
+
+        <button type="button" id="btn-generate-bill">
+            Generate Bill
+        </button>
+
+        <p id="bill-generation-message"></p>
+
+    </div>
+
+    <hr>
+
+    <!-- =========================================================
+         ANNA: CURRENT BILLS
+    ========================================================== -->
+
+    <div>
+
+        <h3>Current Bills</h3>
+
+        <button type="button" id="btn-load-bills">
+            Load Bills
+        </button>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Bill ID</th>
+                    <th>Order ID</th>
+                    <th>Version</th>
+                    <th>Client</th>
+                    <th>Bill Date</th>
+                    <th>Total Amount</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+
+            <tbody id="anna-bills-body"></tbody>
+        </table>
+
+    </div>
+
+    <hr>
+
+    <!-- =========================================================
+         ANNA: BILL REVISION
+    ========================================================== -->
+
+    <div>
+
+        <h3>Revise a Bill</h3>
+
+        <label for="revision-bill-id">Existing Bill ID:</label>
+
+        <input
+            type="number"
+            id="revision-bill-id"
+            min="1"
+            placeholder="Enter bill ID"
+        >
+
+        <br><br>
+
+        <label for="revision-subtotal">Revised Subtotal:</label>
+
+        <input
+            type="number"
+            id="revision-subtotal"
+            min="0"
+            step="0.01"
+            placeholder="Leave blank to retain existing subtotal"
+        >
+
+        <br><br>
+
+        <label for="revision-adjustments">
+            Revised Charges / Discounts:
+        </label>
+
+        <input
+            type="number"
+            id="revision-adjustments"
+            step="0.01"
+            value="0"
+        >
+
+        <br><br>
+
+        <label for="revision-notes">Reason for Revision:</label>
+
+        <br>
+
+        <textarea
+            id="revision-notes"
+            rows="3"
+            cols="60"
+            placeholder="Explain the additional charges, changes, discount, or credit..."
+        ></textarea>
+
+        <br><br>
+
+        <button type="button" id="btn-revise-bill">
+            Create Revised Bill
+        </button>
+
+        <p id="bill-revision-message"></p>
+
+    </div>
+
+    <hr>
+
+    <!-- =========================================================
+         ANNA: BILL DISPUTES
+    ========================================================== -->
+
+    <div>
+
+        <h3>Client Bill Disputes</h3>
+
+        <button type="button" id="btn-load-bill-disputes">
+            Load Bill Disputes
+        </button>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Dispute ID</th>
+                    <th>Bill ID</th>
+                    <th>Client</th>
+                    <th>Dispute Reason</th>
+                    <th>Previous Responses</th>
+                    <th>Anna's Response</th>
+                </tr>
+            </thead>
+
+            <tbody id="anna-disputes-body"></tbody>
+        </table>
+
+    </div>
+
+    <hr>
+
+    <!-- =========================================================
+         CLIENT: VIEW BILLS AND PAYMENT
+    ========================================================== -->
+
+    <div id="client-billing-panel">
+
+        <h3>My Bills</h3>
+
+        <button type="button" id="btn-load-client-bills">
+            View My Bills
+        </button>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Bill ID</th>
+                    <th>Order ID</th>
+                    <th>Version</th>
+                    <th>Bill Date</th>
+                    <th>Total Amount</th>
+                    <th>Status</th>
+                    <th>Payment</th>
+                </tr>
+            </thead>
+
+            <tbody id="client-bills-body"></tbody>
+        </table>
+
+        <br>
+
+        <label for="client-dispute-bill-select">
+            Select a Bill to Dispute:
+        </label>
+
+        <select id="client-dispute-bill-select">
+            <option value="">Select an unpaid bill</option>
+        </select>
+
+        <br><br>
+
+        <label for="client-dispute-reason">Dispute Explanation:</label>
+
+        <br>
+
+        <textarea
+            id="client-dispute-reason"
+            rows="4"
+            cols="60"
+            placeholder="Explain why you are disputing this bill..."
+        ></textarea>
+
+        <br><br>
+
+        <button type="button" id="btn-submit-bill-dispute">
+            Submit Bill Dispute
+        </button>
+
+        <p id="client-billing-message"></p>
+
+        <hr>
+
+        <h3>Bill Version History</h3>
+
+        <label for="bill-history-order-id">Order ID:</label>
+
+        <input
+            type="number"
+            id="bill-history-order-id"
+            min="1"
+            placeholder="Enter order ID"
+        >
+
+        <button type="button" id="btn-view-bill-history">
+            View Bill History
+        </button>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Bill ID</th>
+                    <th>Version</th>
+                    <th>Bill Date</th>
+                    <th>Subtotal</th>
+                    <th>Adjustments</th>
+                    <th>Total</th>
+                    <th>Status</th>
+                    <th>Notes</th>
+                </tr>
+            </thead>
+
+            <tbody id="bill-history-body"></tbody>
+        </table>
+
+    </div>
+
+</section>
+
+
+
+
+
+
+
+
+
+
+
 
     
 

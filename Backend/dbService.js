@@ -310,9 +310,1935 @@ class DbService {
         return rows;
     }
 
+
     // =====================================================================
     // Mahim: QUOTES, ORDERS, BILLING, QUERIES #3, #5, #8, #9, #10
     // =====================================================================
+
+
+    // ============================================================
+    // ITEMIZED QUOTE BUILDER & WASTE FACTOR CALCULATION
+    // ============================================================
+
+
+    async getRequestDetails(requestId) {
+        const id = Number(requestId);
+
+        if (!Number.isInteger(id) || id <= 0) {
+            return null;
+        }
+
+        const [requestRows] = await pool.execute(`
+            SELECT
+                pr.*,
+                CONCAT(c.first_name, ' ', c.last_name) AS client_name,
+                c.email AS client_email,
+                c.phone AS client_phone
+            FROM ProjectRequests pr
+            JOIN Clients c ON pr.client_id = c.client_id
+            WHERE pr.request_id = ?
+        `, [id]);
+
+        if (requestRows.length === 0) {
+            return null;
+        }
+
+        const [rooms] = await pool.execute(`
+            SELECT
+                rr.*,
+                fp.product_name,
+                fp.category,
+                fp.brand,
+                fp.unit_price,
+                fp.pricing_unit,
+                fp.dimensions,
+                fp.sqft_per_box
+            FROM RequestRooms rr
+            JOIN FlooringProducts fp
+                ON rr.product_id = fp.product_id
+            WHERE rr.request_id = ?
+            ORDER BY rr.room_id
+        `, [id]);
+
+        const [photos] = await pool.execute(`
+            SELECT photo_id, photo_url, uploaded_at
+            FROM RequestPhotos
+            WHERE request_id = ?
+            ORDER BY photo_id
+        `, [id]);
+
+        return {
+            request: requestRows[0],
+            rooms,
+            photos
+        };
+    }
+
+
+    async createQuote(data) {
+        const requestId = Number(data.request_id);
+        const wastePercentage = Number(data.waste_percentage);
+        const installDate = String(data.proposed_install_date || '').trim();
+        const note = String(data.note || '').trim();
+        const lineItems = data.line_items;
+
+        if (!Number.isInteger(requestId) || requestId <= 0) {
+            throw new Error('A valid project request is required.');
+        }
+
+        if (
+            !Number.isFinite(wastePercentage) ||
+            wastePercentage < 0 ||
+            wastePercentage > 100
+        ) {
+            throw new Error('Waste percentage must be between 0 and 100.');
+        }
+
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(installDate)) {
+            throw new Error('A valid proposed installation date is required.');
+        }
+
+        const parsedDate = new Date(`${installDate}T00:00:00Z`);
+
+        if (
+            Number.isNaN(parsedDate.getTime()) ||
+            parsedDate.toISOString().slice(0, 10) !== installDate
+        ) {
+            throw new Error('The installation date is invalid.');
+        }
+
+        if (!Array.isArray(lineItems) || lineItems.length === 0) {
+            throw new Error('At least one quote line item is required.');
+        }
+
+        if (lineItems.length > 100) {
+            throw new Error('A quote cannot contain more than 100 line items.');
+        }
+
+        const allowedTypes = [
+            'material',
+            'removal',
+            'labor',
+            'underlayment',
+            'trim',
+            'stairs',
+            'delivery',
+            'other'
+        ];
+
+        const roundToTwo = value =>
+            Math.round((value + Number.EPSILON) * 100) / 100;
+
+        const conn = await pool.getConnection();
+
+        try {
+            await conn.beginTransaction();
+
+            const [requestRows] = await conn.execute(`
+                SELECT request_id, status
+                FROM ProjectRequests
+                WHERE request_id = ?
+                FOR UPDATE
+            `, [requestId]);
+
+            if (requestRows.length === 0) {
+                throw new Error('Project request was not found.');
+            }
+
+            if (!['pending', 'quoted'].includes(requestRows[0].status)) {
+                throw new Error(
+                    'A quote cannot be created for this request in its current status.'
+                );
+            }
+
+            const processedItems = [];
+
+            let materialCost = 0;
+            let laborCost = 0;
+            let otherChargesDiscounts = 0;
+
+            for (const item of lineItems) {
+                const itemType = String(item.item_type || '').trim();
+                const description = String(item.description || '').trim();
+
+                let quantity = Number(item.quantity);
+                const unitCost = Number(item.unit_cost);
+
+                const roomId =
+                    item.room_id === null ||
+                    item.room_id === undefined ||
+                    item.room_id === ''
+                        ? null
+                        : Number(item.room_id);
+
+                const productId =
+                    item.product_id === null ||
+                    item.product_id === undefined ||
+                    item.product_id === ''
+                        ? null
+                        : Number(item.product_id);
+
+                if (!allowedTypes.includes(itemType)) {
+                    throw new Error(`Invalid item type: ${itemType}`);
+                }
+
+                if (!description || description.length > 255) {
+                    throw new Error(
+                        'Every quote item needs a description of 1-255 characters.'
+                    );
+                }
+
+                if (!Number.isFinite(quantity) || quantity <= 0) {
+                    throw new Error(`Invalid quantity for ${description}.`);
+                }
+
+                if (!Number.isFinite(unitCost)) {
+                    throw new Error(`Invalid unit cost for ${description}.`);
+                }
+
+                if (unitCost < 0 && itemType !== 'other') {
+                    throw new Error(
+                        'Negative unit costs are only allowed for discounts or credits.'
+                    );
+                }
+
+                if (
+                    roomId !== null &&
+                    (!Number.isInteger(roomId) || roomId <= 0)
+                ) {
+                    throw new Error('Invalid room selection.');
+                }
+
+                if (
+                    productId !== null &&
+                    (!Number.isInteger(productId) || productId <= 0)
+                ) {
+                    throw new Error('Invalid product selection.');
+                }
+
+                if (itemType === 'material') {
+                    if (roomId === null || productId === null) {
+                        throw new Error(
+                            'Material items require a room and flooring product.'
+                        );
+                    }
+
+                    const [basisRows] = await conn.execute(`
+                        SELECT
+                            rr.square_footage,
+                            fp.pricing_unit,
+                            fp.sqft_per_box
+                        FROM RequestRooms rr
+                        JOIN FlooringProducts fp
+                            ON fp.product_id = ?
+                        WHERE rr.room_id = ?
+                          AND rr.request_id = ?
+                    `, [productId, roomId, requestId]);
+
+                    if (basisRows.length === 0) {
+                        throw new Error(
+                            'Selected room or flooring product is invalid.'
+                        );
+                    }
+
+                    const roomArea = Number(basisRows[0].square_footage);
+                    const pricingUnit = basisRows[0].pricing_unit;
+                    const sqftPerBox = Number(basisRows[0].sqft_per_box);
+
+                    const requiredArea =
+                        roomArea * (1 + wastePercentage / 100);
+
+                    if (pricingUnit === 'sq. ft.') {
+                        quantity = roundToTwo(requiredArea);
+                    } else if (pricingUnit === 'box') {
+                        if (
+                            !Number.isFinite(sqftPerBox) ||
+                            sqftPerBox <= 0
+                        ) {
+                            throw new Error(
+                                'The selected product needs valid box coverage.'
+                            );
+                        }
+
+                        quantity = Math.ceil(requiredArea / sqftPerBox);
+                    }
+
+                } else if (roomId !== null) {
+                    const [roomRows] = await conn.execute(`
+                        SELECT room_id
+                        FROM RequestRooms
+                        WHERE room_id = ?
+                          AND request_id = ?
+                    `, [roomId, requestId]);
+
+                    if (roomRows.length === 0) {
+                        throw new Error(
+                            'Selected room does not belong to this request.'
+                        );
+                    }
+                }
+
+                const subtotal = roundToTwo(quantity * unitCost);
+
+                const processedItem = {
+                    room_id: roomId,
+                    product_id: productId,
+                    item_type: itemType,
+                    description,
+                    quantity,
+                    unit_cost: unitCost,
+                    subtotal
+                };
+
+                processedItems.push(processedItem);
+
+                if (itemType === 'material') {
+                    materialCost += subtotal;
+                } else if (itemType === 'labor') {
+                    laborCost += subtotal;
+                } else {
+                    otherChargesDiscounts += subtotal;
+                }
+            }
+
+            materialCost = roundToTwo(materialCost);
+            laborCost = roundToTwo(laborCost);
+            otherChargesDiscounts = roundToTwo(otherChargesDiscounts);
+
+            const totalQuotedPrice = roundToTwo(
+                materialCost + laborCost + otherChargesDiscounts
+            );
+
+            if (totalQuotedPrice < 0) {
+                throw new Error('The total quote cannot be negative.');
+            }
+
+            const [versionRows] = await conn.execute(`
+                SELECT COALESCE(MAX(version_number), 0) + 1 AS next_version
+                FROM Quotes
+                WHERE request_id = ?
+            `, [requestId]);
+
+            const versionNumber = versionRows[0].next_version;
+
+            const [quoteResult] = await conn.execute(`
+                INSERT INTO Quotes (
+                    request_id,
+                    version_number,
+                    waste_percentage,
+                    estimated_material_cost,
+                    estimated_labor_cost,
+                    other_charges_discounts,
+                    total_quoted_price,
+                    proposed_install_date,
+                    note,
+                    status
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'sent')
+            `, [
+                requestId,
+                versionNumber,
+                wastePercentage,
+                materialCost,
+                laborCost,
+                otherChargesDiscounts,
+                totalQuotedPrice,
+                installDate,
+                note || null
+            ]);
+
+            const quoteId = quoteResult.insertId;
+
+
+            for (const item of processedItems) {
+                await conn.execute(`
+                    INSERT INTO QuoteItems (
+                        quote_id,
+                        room_id,
+                        product_id,
+                        item_type,
+                        description,
+                        quantity,
+                        unit_cost,
+                        subtotal
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                `, [
+                    quoteId,
+                    item.room_id,
+                    item.product_id,
+                    item.item_type,
+                    item.description,
+                    item.quantity,
+                    item.unit_cost,
+                    item.subtotal
+                ]);
+            }
+
+            await conn.execute(`
+                UPDATE ProjectRequests
+                SET status = 'quoted'
+                WHERE request_id = ?
+            `, [requestId]);
+
+            await conn.commit();
+
+            return {
+                quote_id: quoteId,
+                request_id: requestId,
+                version_number: versionNumber,
+                estimated_material_cost: materialCost,
+                estimated_labor_cost: laborCost,
+                other_charges_discounts: otherChargesDiscounts,
+                total_quoted_price: totalQuotedPrice,
+                waste_percentage: wastePercentage,
+                line_items: processedItems.length
+            };
+
+        } catch (err) {
+            await conn.rollback();
+            throw err;
+        } finally {
+            conn.release();
+        }
+    }
+
+
+
+// =====================================================================
+// ISSUE #8: APPEND-ONLY QUOTE NEGOTIATION & HISTORY
+// =====================================================================
+
+// Create a new quote version.
+// This method is used for both Anna's initial quote and revised quotes.
+async createQuote(data) {
+    const conn = await pool.getConnection();
+
+    try {
+        await conn.beginTransaction();
+
+        const requestId = Number(data.request_id);
+
+        if (!requestId || !Array.isArray(data.items) || data.items.length === 0) {
+            throw new Error('A request ID and at least one quote line item are required.');
+        }
+
+        const [requests] = await conn.execute(
+            `SELECT request_id FROM ProjectRequests WHERE request_id = ? FOR UPDATE`,
+            [requestId]
+        );
+
+        if (!requests.length) {
+            throw new Error('Project request not found.');
+        }
+
+        // Do not create another quote after the request has been finalized.
+        const [requestStatus] = await conn.execute(
+            `SELECT status FROM ProjectRequests WHERE request_id = ?`,
+            [requestId]
+        );
+
+        if (['accepted', 'rejected', 'canceled'].includes(requestStatus[0].status)) {
+            throw new Error('This project request is already closed.');
+        }
+
+        const [versions] = await conn.execute(
+            `SELECT COALESCE(MAX(version_number), 0) AS latest_version
+             FROM Quotes
+             WHERE request_id = ?`,
+            [requestId]
+        );
+
+        const nextVersion = Number(versions[0].latest_version) + 1;
+
+        const materialCost = Number(data.estimated_material_cost || 0);
+        const laborCost = Number(data.estimated_labor_cost || 0);
+        const otherCharges = Number(data.other_charges_discounts || 0);
+        const total = materialCost + laborCost + otherCharges;
+        const waste = Number(data.waste_percentage ?? 10);
+
+        if (
+            !Number.isFinite(materialCost) || materialCost < 0 ||
+            !Number.isFinite(laborCost) || laborCost < 0 ||
+            !Number.isFinite(otherCharges) ||
+            !Number.isFinite(waste) || waste < 0 ||
+            !Number.isFinite(total) || total < 0
+        ) {
+            throw new Error('Quote amounts and waste percentage must be valid numbers.');
+        }
+
+        if (!data.proposed_install_date) {
+            throw new Error('A proposed installation date is required.');
+        }
+
+        // Preserve the previous quote records, but mark the prior active
+        // quote as superseded when a new version is issued.
+        await conn.execute(
+            `UPDATE Quotes
+             SET status = 'superseded'
+             WHERE request_id = ?
+               AND status IN ('sent', 'countered')`,
+            [requestId]
+        );
+
+        const [quoteResult] = await conn.execute(
+            `INSERT INTO Quotes
+                (request_id, version_number, waste_percentage,
+                 estimated_material_cost, estimated_labor_cost,
+                 other_charges_discounts, total_quoted_price,
+                 proposed_install_date, note, status)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'sent')`,
+            [
+                requestId,
+                nextVersion,
+                waste,
+                materialCost,
+                laborCost,
+                otherCharges,
+                total,
+                data.proposed_install_date,
+                data.note || null
+            ]
+        );
+
+        const quoteId = quoteResult.insertId;
+
+        for (const item of data.items) {
+            const quantity = Number(item.quantity);
+            const unitCost = Number(item.unit_cost);
+            const subtotal = Number(
+                item.subtotal ?? quantity * unitCost
+            );
+
+            if (
+                !item.item_type ||
+                !item.description ||
+                !Number.isFinite(quantity) || quantity < 0 ||
+                !Number.isFinite(unitCost) || unitCost < 0 ||
+                !Number.isFinite(subtotal) || subtotal < 0
+            ) {
+                throw new Error('One or more quote line items contain invalid values.');
+            }
+
+            await conn.execute(
+                `INSERT INTO QuoteItems
+                    (quote_id, room_id, product_id, item_type,
+                     description, quantity, unit_cost, subtotal)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+                [
+                    quoteId,
+                    item.room_id || null,
+                    item.product_id || null,
+                    item.item_type,
+                    item.description,
+                    quantity,
+                    unitCost,
+                    subtotal
+                ]
+            );
+        }
+
+        await conn.execute(
+            `UPDATE ProjectRequests
+             SET status = 'quoted'
+             WHERE request_id = ?`,
+            [requestId]
+        );
+
+        // Every quote sent by Anna also creates a permanent history message.
+        if (data.note && String(data.note).trim()) {
+            await conn.execute(
+                `INSERT INTO NegotiationMessages
+                    (request_id, quote_id, sender, message_text, proposed_price)
+                 VALUES (?, ?, 'contractor', ?, ?)`,
+                [requestId, quoteId, String(data.note).trim(), total]
+            );
+        }
+
+        await conn.commit();
+
+        return {
+            quote_id: quoteId,
+            request_id: requestId,
+            version_number: nextVersion,
+            total_quoted_price: total
+        };
+    } catch (err) {
+        await conn.rollback();
+        throw err;
+    } finally {
+        conn.release();
+    }
+}
+
+// Retrieve every quote version and its line items for a request.
+async getQuoteHistory(requestId) {
+    const [quotes] = await pool.execute(
+        `SELECT *
+         FROM Quotes
+         WHERE request_id = ?
+         ORDER BY version_number ASC`,
+        [requestId]
+    );
+
+    for (const quote of quotes) {
+        const [items] = await pool.execute(
+            `SELECT qi.*, rr.room_name, fp.product_name
+             FROM QuoteItems qi
+             LEFT JOIN RequestRooms rr ON qi.room_id = rr.room_id
+             LEFT JOIN FlooringProducts fp ON qi.product_id = fp.product_id
+             WHERE qi.quote_id = ?
+             ORDER BY qi.item_id`,
+            [quote.quote_id]
+        );
+
+        quote.items = items;
+    }
+
+    return quotes;
+}
+
+// Retrieve all negotiation messages for a request.
+async getNegotiationMessages(requestId) {
+    const [rows] = await pool.execute(
+        `SELECT nm.message_id, nm.request_id, nm.quote_id,
+                nm.sender, nm.message_text, nm.proposed_price,
+                nm.created_at,
+                q.version_number
+         FROM NegotiationMessages nm
+         LEFT JOIN Quotes q ON nm.quote_id = q.quote_id
+         WHERE nm.request_id = ?
+         ORDER BY nm.created_at ASC, nm.message_id ASC`,
+        [requestId]
+    );
+
+    return rows;
+}
+
+// Add a client counteroffer/question or Anna's response.
+async addNegotiationMessage(data) {
+    const requestId = Number(data.request_id);
+    const quoteId = data.quote_id ? Number(data.quote_id) : null;
+    const sender = data.sender;
+    const messageText = String(data.message_text || '').trim();
+
+    if (!requestId || !messageText) {
+        throw new Error('Request ID and message text are required.');
+    }
+
+    if (!['client', 'contractor'].includes(sender)) {
+        throw new Error('Sender must be client or contractor.');
+    }
+
+    const conn = await pool.getConnection();
+
+    try {
+        await conn.beginTransaction();
+
+        const [requests] = await conn.execute(
+            `SELECT request_id, status
+             FROM ProjectRequests
+             WHERE request_id = ?
+             FOR UPDATE`,
+            [requestId]
+        );
+
+        if (!requests.length) {
+            throw new Error('Project request not found.');
+        }
+
+        if (['accepted', 'rejected', 'canceled'].includes(requests[0].status)) {
+            throw new Error('This negotiation is already closed.');
+        }
+
+        let currentQuote = null;
+
+        if (quoteId) {
+            const [quotes] = await conn.execute(
+                `SELECT quote_id, status, total_quoted_price
+                 FROM Quotes
+                 WHERE quote_id = ? AND request_id = ?`,
+                [quoteId, requestId]
+            );
+
+            if (!quotes.length) {
+                throw new Error('The selected quote does not belong to this request.');
+            }
+
+            currentQuote = quotes[0];
+
+            if (currentQuote.status !== 'sent') {
+                throw new Error('Only the current sent quote can be negotiated.');
+            }
+        }
+
+        const proposedPrice =
+            data.proposed_price === '' || data.proposed_price == null
+                ? null
+                : Number(data.proposed_price);
+
+        if (
+            proposedPrice !== null &&
+            (!Number.isFinite(proposedPrice) || proposedPrice < 0)
+        ) {
+            throw new Error('Proposed price must be a valid non-negative amount.');
+        }
+
+        const [result] = await conn.execute(
+            `INSERT INTO NegotiationMessages
+                (request_id, quote_id, sender, message_text, proposed_price)
+             VALUES (?, ?, ?, ?, ?)`,
+            [requestId, quoteId, sender, messageText, proposedPrice]
+        );
+
+        // A client response means the quote is now being countered.
+        if (sender === 'client' && currentQuote) {
+            await conn.execute(
+                `UPDATE Quotes
+                 SET status = 'countered'
+                 WHERE quote_id = ?`,
+                [quoteId]
+            );
+        }
+
+        await conn.commit();
+
+        return { message_id: result.insertId };
+    } catch (err) {
+        await conn.rollback();
+        throw err;
+    } finally {
+        conn.release();
+    }
+}
+
+// Accept or reject the current quote.
+async decideQuote(data) {
+    const quoteId = Number(data.quote_id);
+    const decisionInput = String(data.decision || '').toLowerCase();
+
+    const decision = decisionInput === 'accept'
+        ? 'accepted'
+        : decisionInput === 'reject'
+            ? 'rejected'
+            : decisionInput;
+
+    if (!quoteId || !['accepted', 'rejected'].includes(decision)) {
+        throw new Error('A valid quote ID and decision are required.');
+    }
+
+    const conn = await pool.getConnection();
+
+    try {
+        await conn.beginTransaction();
+
+        // Retrieve and lock the quote and its associated request.
+        const [quoteRows] = await conn.execute(`
+            SELECT
+                q.quote_id,
+                q.request_id,
+                q.version_number,
+                q.total_quoted_price,
+                q.proposed_install_date,
+                q.status AS quote_status,
+                pr.client_id,
+                pr.service_address,
+                pr.preferred_start_date
+            FROM Quotes q
+            JOIN ProjectRequests pr
+                ON q.request_id = pr.request_id
+            WHERE q.quote_id = ?
+            FOR UPDATE
+        `, [quoteId]);
+
+        if (quoteRows.length === 0) {
+            throw new Error('Quote not found.');
+        }
+
+        const quote = quoteRows[0];
+
+        // Prevent accepting a second quote for an order that already exists.
+        if (decision === 'accepted') {
+            const [existingOrders] = await conn.execute(`
+                SELECT order_id
+                FROM Orders
+                WHERE request_id = ?
+            `, [quote.request_id]);
+
+            if (existingOrders.length > 0) {
+                if (quote.quote_status === 'accepted') {
+                    await conn.commit();
+
+                    return {
+                        quote_id: quoteId,
+                        order_id: existingOrders[0].order_id,
+                        status: 'accepted',
+                        message: 'This quote already has an associated order.'
+                    };
+                }
+
+                throw new Error('An order already exists for this request.');
+            }
+        }
+
+        // Only an active quote may be accepted or rejected.
+        if (!['sent', 'countered'].includes(quote.quote_status)) {
+            throw new Error('This quote is no longer available for a decision.');
+        }
+
+        if (decision === 'accepted') {
+            // Determine the agreed installation date.
+            const scheduledDate =
+                quote.proposed_install_date ||
+                quote.preferred_start_date;
+
+            if (!scheduledDate) {
+                throw new Error(
+                    'An installation date must be assigned before the quote is accepted.'
+                );
+            }
+
+            // Mark the selected quote as accepted.
+            await conn.execute(`
+                UPDATE Quotes
+                SET status = 'accepted'
+                WHERE quote_id = ?
+            `, [quoteId]);
+
+            // Mark any other active versions as superseded.
+            await conn.execute(`
+                UPDATE Quotes
+                SET status = 'superseded'
+                WHERE request_id = ?
+                  AND quote_id <> ?
+                  AND status IN ('sent', 'countered')
+            `, [quote.request_id, quoteId]);
+
+            // Update the project request.
+            await conn.execute(`
+                UPDATE ProjectRequests
+                SET status = 'accepted'
+                WHERE request_id = ?
+            `, [quote.request_id]);
+
+            // Generate the order automatically.
+            const [orderResult] = await conn.execute(`
+                INSERT INTO Orders (
+                    request_id,
+                    accepted_quote_id,
+                    client_id,
+                    service_address,
+                    agreed_price,
+                    scheduled_install_date,
+                    status
+                )
+                VALUES (?, ?, ?, ?, ?, ?, 'scheduled')
+            `, [
+                quote.request_id,
+                quote.quote_id,
+                quote.client_id,
+                quote.service_address,
+                quote.total_quoted_price,
+                scheduledDate
+            ]);
+
+            const orderId = orderResult.insertId;
+
+            // Copy the accepted quote's material quantities into the order.
+            // Aggregate by product so each order has one materials row
+            // per product, even when the product is used in multiple rooms.
+            const [materialResult] = await conn.execute(`
+                INSERT INTO OrderMaterials (
+                    order_id,
+                    product_id,
+                    estimated_quantity,
+                    actual_quantity_used,
+                    unit_price
+                )
+                SELECT
+                    ?,
+                    qi.product_id,
+                    SUM(qi.quantity),
+                    NULL,
+                    ROUND(
+                        SUM(qi.quantity * qi.unit_cost) /
+                        NULLIF(SUM(qi.quantity), 0),
+                        2
+                    )
+                FROM QuoteItems qi
+                WHERE qi.quote_id = ?
+                  AND qi.item_type = 'material'
+                  AND qi.product_id IS NOT NULL
+                GROUP BY qi.product_id
+            `, [orderId, quoteId]);
+
+            // Fallback: if the quote has no material line items,
+            // preserve the products and expected quantities from the rooms.
+            if (materialResult.affectedRows === 0) {
+                await conn.execute(`
+                    INSERT INTO OrderMaterials (
+                        order_id,
+                        product_id,
+                        estimated_quantity,
+                        actual_quantity_used,
+                        unit_price
+                    )
+                    SELECT
+                        ?,
+                        rr.product_id,
+                        SUM(
+                            rr.square_footage *
+                            (1 + COALESCE(q.waste_percentage, 0) / 100)
+                        ),
+                        NULL,
+                        fp.unit_price
+                    FROM RequestRooms rr
+                    JOIN FlooringProducts fp
+                        ON rr.product_id = fp.product_id
+                    JOIN Quotes q
+                        ON q.request_id = rr.request_id
+                    WHERE rr.request_id = ?
+                      AND q.quote_id = ?
+                      AND rr.product_id IS NOT NULL
+                    GROUP BY rr.product_id, fp.unit_price
+                `, [orderId, quote.request_id, quoteId]);
+            }
+
+            // Preserve the client's acceptance in negotiation history.
+            await conn.execute(`
+                INSERT INTO NegotiationMessages (
+                    request_id,
+                    quote_id,
+                    sender,
+                    message_text,
+                    proposed_price
+                )
+                VALUES (?, ?, 'client', ?, NULL)
+            `, [
+                quote.request_id,
+                quoteId,
+                `Client accepted quote version ${quote.version_number}. Order #${orderId} was generated.`
+            ]);
+
+            await conn.commit();
+
+            return {
+                quote_id: quoteId,
+                request_id: quote.request_id,
+                order_id: orderId,
+                status: 'accepted',
+                message: 'Quote accepted and flooring order generated.'
+            };
+        }
+
+        // Rejection decision.
+        await conn.execute(`
+            UPDATE Quotes
+            SET status = 'rejected'
+            WHERE quote_id = ?
+        `, [quoteId]);
+
+        await conn.execute(`
+            UPDATE Quotes
+            SET status = 'superseded'
+            WHERE request_id = ?
+              AND quote_id <> ?
+              AND status IN ('sent', 'countered')
+        `, [quote.request_id, quoteId]);
+
+        await conn.execute(`
+            UPDATE ProjectRequests
+            SET status = 'rejected'
+            WHERE request_id = ?
+        `, [quote.request_id]);
+
+        await conn.execute(`
+            INSERT INTO NegotiationMessages (
+                request_id,
+                quote_id,
+                sender,
+                message_text,
+                proposed_price
+            )
+            VALUES (?, ?, 'client', ?, NULL)
+        `, [
+            quote.request_id,
+            quoteId,
+            `Client rejected quote version ${quote.version_number}.`
+        ]);
+
+        await conn.commit();
+
+        return {
+            quote_id: quoteId,
+            request_id: quote.request_id,
+            status: 'rejected',
+            message: 'Quote rejected.'
+        };
+
+    } catch (err) {
+        await conn.rollback();
+        throw err;
+    } finally {
+        conn.release();
+    }
+}
+
+// Cancel a project request and retain the existing quote/message history.
+async cancelNegotiation(requestId) {
+    const conn = await pool.getConnection();
+
+    try {
+        await conn.beginTransaction();
+
+        const [requests] = await conn.execute(
+            `SELECT status FROM ProjectRequests
+             WHERE request_id = ? FOR UPDATE`,
+            [requestId]
+        );
+
+        if (!requests.length) {
+            throw new Error('Project request not found.');
+        }
+
+        if (['accepted', 'rejected', 'canceled'].includes(requests[0].status)) {
+            throw new Error('This project request has already been finalized.');
+        }
+
+        await conn.execute(
+            `UPDATE Quotes
+             SET status = 'rejected'
+             WHERE request_id = ? AND status = 'sent'`,
+            [requestId]
+        );
+
+        await conn.execute(
+            `UPDATE ProjectRequests
+             SET status = 'canceled'
+             WHERE request_id = ?`,
+            [requestId]
+        );
+
+        await conn.execute(
+            `INSERT INTO NegotiationMessages
+                (request_id, sender, message_text)
+             VALUES (?, 'contractor', 'Project request canceled.')`,
+            [requestId]
+        );
+
+        await conn.commit();
+        return { request_id: Number(requestId), status: 'canceled' };
+    } catch (err) {
+        await conn.rollback();
+        throw err;
+    } finally {
+        conn.release();
+    }
+}
+
+
+async getAllOrders() {
+    const [rows] = await pool.execute(`
+        SELECT
+            o.order_id,
+            o.request_id,
+            o.accepted_quote_id,
+            o.client_id,
+            CONCAT(c.first_name, ' ', c.last_name) AS client_name,
+            c.email,
+            o.service_address,
+            o.agreed_price,
+            o.scheduled_install_date,
+            o.actual_install_date,
+            o.completion_date,
+            o.status,
+            o.completion_notes,
+            COALESCE(r.room_count, 0) AS room_count,
+            COALESCE(r.total_sqft, 0) AS total_requested_sqft
+        FROM Orders o
+        JOIN Clients c
+            ON o.client_id = c.client_id
+        LEFT JOIN (
+            SELECT
+                request_id,
+                COUNT(*) AS room_count,
+                SUM(square_footage) AS total_sqft
+            FROM RequestRooms
+            GROUP BY request_id
+        ) r ON o.request_id = r.request_id
+        ORDER BY o.order_id DESC
+    `);
+
+    return rows;
+}
+
+
+
+async getOrderDetails(orderId) {
+    const [orderRows] = await pool.execute(`
+        SELECT
+            o.*,
+            CONCAT(c.first_name, ' ', c.last_name) AS client_name,
+            c.email,
+            q.version_number
+        FROM Orders o
+        JOIN Clients c
+            ON o.client_id = c.client_id
+        JOIN Quotes q
+            ON o.accepted_quote_id = q.quote_id
+        WHERE o.order_id = ?
+    `, [orderId]);
+
+    if (orderRows.length === 0) {
+        return null;
+    }
+
+    const order = orderRows[0];
+
+    const [rooms] = await pool.execute(`
+        SELECT
+            rr.room_id,
+            rr.room_name,
+            rr.length_ft,
+            rr.width_ft,
+            rr.square_footage,
+            rr.product_id,
+            rr.current_flooring_type,
+            rr.removal_required,
+            rr.installation_preference,
+            fp.product_name
+        FROM RequestRooms rr
+        LEFT JOIN FlooringProducts fp
+            ON rr.product_id = fp.product_id
+        WHERE rr.request_id = ?
+        ORDER BY rr.room_id
+    `, [order.request_id]);
+
+    const [materials] = await pool.execute(`
+        SELECT
+            om.order_id,
+            om.product_id,
+            fp.product_name,
+            fp.category,
+            om.estimated_quantity,
+            om.actual_quantity_used,
+            om.unit_price,
+            ROUND(
+                om.estimated_quantity * om.unit_price,
+                2
+            ) AS estimated_material_cost
+        FROM OrderMaterials om
+        JOIN FlooringProducts fp
+            ON om.product_id = fp.product_id
+        WHERE om.order_id = ?
+        ORDER BY fp.product_name
+    `, [orderId]);
+
+    return {
+        order,
+        rooms,
+        materials
+    };
+}
+
+
+
+async updateOrderInstallation(orderId, data) {
+    const allowedStatuses = [
+        'scheduled',
+        'in_progress',
+        'completed',
+        'canceled'
+    ];
+
+    const conn = await pool.getConnection();
+
+    try {
+        await conn.beginTransaction();
+
+        const [orderRows] = await conn.execute(`
+            SELECT *
+            FROM Orders
+            WHERE order_id = ?
+            FOR UPDATE
+        `, [orderId]);
+
+        if (orderRows.length === 0) {
+            throw new Error('Order not found.');
+        }
+
+        const existingOrder = orderRows[0];
+
+        const status = data.status || existingOrder.status;
+
+        if (!allowedStatuses.includes(status)) {
+            throw new Error('Invalid order status.');
+        }
+
+        const actualInstallDate =
+            data.actual_install_date ||
+            existingOrder.actual_install_date;
+
+        const completionDate =
+            data.completion_date ||
+            existingOrder.completion_date;
+
+        const completionNotes =
+            data.completion_notes !== undefined
+                ? data.completion_notes
+                : existingOrder.completion_notes;
+
+        if (status === 'completed') {
+            if (!actualInstallDate || !completionDate) {
+                throw new Error(
+                    'Actual installation date and completion date are required to complete an order.'
+                );
+            }
+        }
+
+        await conn.execute(`
+            UPDATE Orders
+            SET
+                status = ?,
+                actual_install_date = ?,
+                completion_date = ?,
+                completion_notes = ?
+            WHERE order_id = ?
+        `, [
+            status,
+            actualInstallDate,
+            completionDate,
+            completionNotes || null,
+            orderId
+        ]);
+
+        // Save actual quantities used for each flooring product.
+        if (Array.isArray(data.materials)) {
+            for (const material of data.materials) {
+                if (
+                    material.actual_quantity_used === null ||
+                    material.actual_quantity_used === ''
+                ) {
+                    continue;
+                }
+
+                const quantity = Number(material.actual_quantity_used);
+                const productId = Number(material.product_id);
+
+                if (
+                    !productId ||
+                    !Number.isFinite(quantity) ||
+                    quantity < 0
+                ) {
+                    throw new Error('Invalid actual material quantity.');
+                }
+
+                const [updateResult] = await conn.execute(`
+                    UPDATE OrderMaterials
+                    SET actual_quantity_used = ?
+                    WHERE order_id = ?
+                      AND product_id = ?
+                `, [quantity, orderId, productId]);
+
+                if (updateResult.affectedRows === 0) {
+                    throw new Error(
+                        `Material product ${productId} was not found on this order.`
+                    );
+                }
+            }
+        }
+
+        await conn.commit();
+
+        return {
+            order_id: Number(orderId),
+            status,
+            message: 'Order installation information updated successfully.'
+        };
+
+    } catch (err) {
+        await conn.rollback();
+        throw err;
+    } finally {
+        conn.release();
+    }
+}
+
+
+
+// =====================================================================
+// ISSUE #10: BILLING & PAYMENT
+// =====================================================================
+
+// Generate the first bill for a completed order.
+async createBill(orderId, data = {}) {
+    const conn = await pool.getConnection();
+
+    try {
+        await conn.beginTransaction();
+
+        const [orders] = await conn.execute(`
+            SELECT *
+            FROM Orders
+            WHERE order_id = ?
+            FOR UPDATE
+        `, [orderId]);
+
+        if (orders.length === 0) {
+            throw new Error('Order not found.');
+        }
+
+        const order = orders[0];
+
+        if (order.status !== 'completed') {
+            throw new Error(
+                'A bill can only be generated after the project is completed.'
+            );
+        }
+
+        const [existingBills] = await conn.execute(`
+            SELECT bill_id
+            FROM Bills
+            WHERE order_id = ?
+            LIMIT 1
+        `, [orderId]);
+
+        if (existingBills.length > 0) {
+            throw new Error(
+                'A bill already exists for this order. Create a revised bill instead.'
+            );
+        }
+
+        const baseAmount = Number(
+            data.base_amount ?? data.subtotal ?? order.agreed_price
+        );
+
+        const adjustmentsAmount = Number(
+            data.adjustments_amount ?? data.adjustments ?? 0
+        );
+
+        if (
+            !Number.isFinite(baseAmount) ||
+            !Number.isFinite(adjustmentsAmount) ||
+            baseAmount < 0
+        ) {
+            throw new Error('Invalid bill amounts.');
+        }
+
+        const totalAmount = Number(
+            (baseAmount + adjustmentsAmount).toFixed(2)
+        );
+
+        if (totalAmount < 0) {
+            throw new Error('The final bill cannot be negative.');
+        }
+
+        const adjustmentReason =
+            data.adjustment_reason ??
+            data.notes ??
+            null;
+
+        const [result] = await conn.execute(`
+            INSERT INTO Bills (
+                order_id,
+                version_number,
+                base_amount,
+                adjustments_amount,
+                total_amount,
+                adjustment_reason,
+                status
+            )
+            VALUES (?, 1, ?, ?, ?, ?, 'unpaid')
+        `, [
+            orderId,
+            baseAmount,
+            adjustmentsAmount,
+            totalAmount,
+            adjustmentReason
+        ]);
+
+        await conn.commit();
+
+        return {
+            bill_id: result.insertId,
+            order_id: Number(orderId),
+            version_number: 1,
+            subtotal: baseAmount,
+            adjustments: adjustmentsAmount,
+            total_amount: totalAmount,
+            status: 'unpaid'
+        };
+
+    } catch (err) {
+        await conn.rollback();
+        throw err;
+    } finally {
+        conn.release();
+    }
+}
+
+
+
+// Retrieve the latest bill version for each order.
+async getAllBills() {
+    const [rows] = await pool.execute(`
+        SELECT
+            b.bill_id,
+            b.order_id,
+            b.version_number,
+            b.generated_at AS bill_date,
+            b.base_amount AS subtotal,
+            b.adjustments_amount AS adjustments,
+            b.total_amount,
+            b.adjustment_reason AS notes,
+            b.status,
+            o.client_id,
+            CONCAT(c.first_name, ' ', c.last_name) AS client_name,
+            c.email,
+            o.service_address
+        FROM Bills b
+        JOIN Orders o
+            ON b.order_id = o.order_id
+        JOIN Clients c
+            ON o.client_id = c.client_id
+        WHERE b.version_number = (
+            SELECT MAX(b2.version_number)
+            FROM Bills b2
+            WHERE b2.order_id = b.order_id
+        )
+        ORDER BY b.generated_at DESC
+    `);
+
+    return rows;
+}
+
+
+// Retrieve every bill version for an order.
+async getBillHistory(orderId) {
+    const [rows] = await pool.execute(`
+        SELECT
+            bill_id,
+            order_id,
+            version_number,
+            generated_at AS bill_date,
+            base_amount AS subtotal,
+            adjustments_amount AS adjustments,
+            total_amount,
+            adjustment_reason AS notes,
+            status
+        FROM Bills
+        WHERE order_id = ?
+        ORDER BY version_number DESC
+    `, [orderId]);
+
+    return rows;
+}
+
+
+// Retrieve all bill versions belonging to a client.
+async getClientBills(clientId) {
+    const [rows] = await pool.execute(`
+        SELECT
+            b.bill_id,
+            b.order_id,
+            b.version_number,
+            b.generated_at AS bill_date,
+            b.base_amount AS subtotal,
+            b.adjustments_amount AS adjustments,
+            b.total_amount,
+            b.adjustment_reason AS notes,
+            b.status
+        FROM Bills b
+        JOIN Orders o
+            ON b.order_id = o.order_id
+        WHERE o.client_id = ?
+        ORDER BY b.generated_at DESC, b.version_number DESC
+    `, [clientId]);
+
+    return rows;
+}
+
+
+async reviseBill(billId, data) {
+    const conn = await pool.getConnection();
+
+    try {
+        await conn.beginTransaction();
+
+        const [billRows] = await conn.execute(`
+            SELECT *
+            FROM Bills
+            WHERE bill_id = ?
+            FOR UPDATE
+        `, [billId]);
+
+        if (billRows.length === 0) {
+            throw new Error('Bill not found.');
+        }
+
+        const oldBill = billRows[0];
+
+        // Lock the order to serialize revisions for the same order.
+        const [orders] = await conn.execute(`
+            SELECT order_id, status
+            FROM Orders
+            WHERE order_id = ?
+            FOR UPDATE
+        `, [oldBill.order_id]);
+
+        if (orders.length === 0) {
+            throw new Error('Associated order not found.');
+        }
+
+        if (orders[0].status !== 'completed') {
+            throw new Error('Only completed orders can have revised bills.');
+        }
+
+        if (oldBill.status === 'paid' || oldBill.status === 'revised') {
+            throw new Error('This bill cannot be revised.');
+        }
+
+        const [latestRows] = await conn.execute(`
+            SELECT *
+            FROM Bills
+            WHERE order_id = ?
+            ORDER BY version_number DESC
+            LIMIT 1
+            FOR UPDATE
+        `, [oldBill.order_id]);
+
+        const latestBill = latestRows[0];
+
+        if (Number(latestBill.bill_id) !== Number(billId)) {
+            throw new Error(
+                'Only the latest bill version can be revised.'
+            );
+        }
+
+        const baseAmount = Number(
+            data.base_amount ??
+            data.subtotal ??
+            oldBill.base_amount
+        );
+
+        const adjustmentsAmount = Number(
+            data.adjustments_amount ??
+            data.adjustments ??
+            oldBill.adjustments_amount
+        );
+
+        if (
+            !Number.isFinite(baseAmount) ||
+            !Number.isFinite(adjustmentsAmount) ||
+            baseAmount < 0
+        ) {
+            throw new Error('Invalid revised bill amounts.');
+        }
+
+        const totalAmount = Number(
+            (baseAmount + adjustmentsAmount).toFixed(2)
+        );
+
+        if (totalAmount < 0) {
+            throw new Error('The revised bill cannot be negative.');
+        }
+
+        const adjustmentReason =
+            data.adjustment_reason ??
+            data.notes ??
+            'Revised bill.';
+
+        const newVersion = Number(oldBill.version_number) + 1;
+
+        // Preserve the old bill while identifying it as a replaced version.
+        await conn.execute(`
+            UPDATE Bills
+            SET status = 'revised'
+            WHERE bill_id = ?
+        `, [billId]);
+
+        // Insert a new bill rather than overwriting the old one.
+        const [result] = await conn.execute(`
+            INSERT INTO Bills (
+                order_id,
+                version_number,
+                base_amount,
+                adjustments_amount,
+                total_amount,
+                adjustment_reason,
+                status
+            )
+            VALUES (?, ?, ?, ?, ?, ?, 'unpaid')
+        `, [
+            oldBill.order_id,
+            newVersion,
+            baseAmount,
+            adjustmentsAmount,
+            totalAmount,
+            adjustmentReason
+        ]);
+
+        await conn.commit();
+
+        return {
+            bill_id: result.insertId,
+            order_id: oldBill.order_id,
+            version_number: newVersion,
+            subtotal: baseAmount,
+            adjustments: adjustmentsAmount,
+            total_amount: totalAmount,
+            status: 'unpaid'
+        };
+
+    } catch (err) {
+        await conn.rollback();
+        throw err;
+    } finally {
+        conn.release();
+    }
+}
+
+
+
+async createBillDispute(data) {
+    const conn = await pool.getConnection();
+
+    try {
+        await conn.beginTransaction();
+
+        const [billRows] = await conn.execute(`
+            SELECT
+                b.bill_id,
+                b.order_id,
+                b.version_number,
+                b.status,
+                o.client_id
+            FROM Bills b
+            JOIN Orders o
+                ON b.order_id = o.order_id
+            WHERE b.bill_id = ?
+            FOR UPDATE
+        `, [data.bill_id]);
+
+        if (billRows.length === 0) {
+            throw new Error('Bill not found.');
+        }
+
+        const bill = billRows[0];
+
+        if (Number(bill.client_id) !== Number(data.client_id)) {
+            throw new Error('This bill does not belong to this client.');
+        }
+
+        if (bill.status !== 'unpaid') {
+            throw new Error('Only unpaid bills can be disputed.');
+        }
+
+        const [latestRows] = await conn.execute(`
+            SELECT MAX(version_number) AS latest_version
+            FROM Bills
+            WHERE order_id = ?
+        `, [bill.order_id]);
+
+        if (Number(bill.version_number) !== Number(latestRows[0].latest_version)) {
+            throw new Error('Only the latest bill version can be disputed.');
+        }
+
+        const reason = String(data.dispute_reason || '').trim();
+
+        if (!reason) {
+            throw new Error('Please provide a reason for the dispute.');
+        }
+
+        const [result] = await conn.execute(`
+            INSERT INTO BillDisputes (
+                bill_id,
+                client_id,
+                dispute_reason,
+                contractor_response,
+                created_at
+            )
+            VALUES (?, ?, ?, NULL, NOW())
+        `, [
+            data.bill_id,
+            data.client_id,
+            reason
+        ]);
+
+        await conn.execute(`
+            UPDATE Bills
+            SET status = 'disputed'
+            WHERE bill_id = ?
+        `, [data.bill_id]);
+
+        await conn.commit();
+
+        return {
+            dispute_id: result.insertId,
+            bill_id: data.bill_id,
+            message: 'Bill dispute submitted.'
+        };
+
+    } catch (err) {
+        await conn.rollback();
+        throw err;
+    } finally {
+        conn.release();
+    }
+}
+
+
+
+async getBillDisputes() {
+    const [rows] = await pool.execute(`
+        SELECT
+            d.dispute_id,
+            d.bill_id,
+            d.client_id,
+            d.dispute_reason,
+            d.contractor_response,
+            d.created_at,
+            d.responded_at,
+            b.order_id,
+            b.version_number,
+            b.total_amount,
+            CONCAT(c.first_name, ' ', c.last_name) AS client_name
+        FROM BillDisputes d
+        JOIN Bills b
+            ON d.bill_id = b.bill_id
+        JOIN Orders o
+            ON b.order_id = o.order_id
+        JOIN Clients c
+            ON d.client_id = c.client_id
+        ORDER BY d.created_at DESC
+    `);
+
+    return rows;
+}
+
+
+async respondToBillDispute(disputeId, response) {
+    const reply = String(response || '').trim();
+
+    if (!reply) {
+        throw new Error('A response is required.');
+    }
+
+    const conn = await pool.getConnection();
+
+    try {
+        await conn.beginTransaction();
+
+        const [disputes] = await conn.execute(`
+            SELECT
+                d.dispute_id,
+                d.bill_id,
+                b.status
+            FROM BillDisputes d
+            JOIN Bills b
+                ON d.bill_id = b.bill_id
+            WHERE d.dispute_id = ?
+            FOR UPDATE
+        `, [disputeId]);
+
+        if (disputes.length === 0) {
+            throw new Error('Dispute not found.');
+        }
+
+        // Append instead of replacing an earlier contractor response.
+        await conn.execute(`
+            UPDATE BillDisputes
+            SET
+                contractor_response = CONCAT(
+                    COALESCE(contractor_response, ''),
+                    CASE
+                        WHEN contractor_response IS NULL
+                             OR contractor_response = ''
+                        THEN ''
+                        ELSE '\n\n'
+                    END,
+                    ?,
+                    ' [',
+                    DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s'),
+                    ']'
+                ),
+                responded_at = NOW()
+            WHERE dispute_id = ?
+        `, [reply, disputeId]);
+
+        // Anna's response returns the bill to unpaid.
+        // If an adjustment is required, Anna can create a new bill version.
+        if (disputes[0].status === 'disputed') {
+            await conn.execute(`
+                UPDATE Bills
+                SET status = 'unpaid'
+                WHERE bill_id = ?
+            `, [disputes[0].bill_id]);
+        }
+
+        await conn.commit();
+
+        return {
+            dispute_id: Number(disputeId),
+            message: 'Response saved successfully.'
+        };
+
+    } catch (err) {
+        await conn.rollback();
+        throw err;
+    } finally {
+        conn.release();
+    }
+}
+
+
+
+async recordBillPayment(data) {
+    const conn = await pool.getConnection();
+
+    try {
+        await conn.beginTransaction();
+
+        const [billRows] = await conn.execute(`
+            SELECT
+                b.*,
+                o.client_id
+            FROM Bills b
+            JOIN Orders o
+                ON b.order_id = o.order_id
+            WHERE b.bill_id = ?
+            FOR UPDATE
+        `, [data.bill_id]);
+
+        if (billRows.length === 0) {
+            throw new Error('Bill not found.');
+        }
+
+        const bill = billRows[0];
+
+        if (Number(bill.client_id) !== Number(data.client_id)) {
+            throw new Error('This bill does not belong to this client.');
+        }
+
+        if (bill.status !== 'unpaid') {
+            throw new Error('Only unpaid bills can be paid.');
+        }
+
+        const [latestRows] = await conn.execute(`
+            SELECT MAX(version_number) AS latest_version
+            FROM Bills
+            WHERE order_id = ?
+        `, [bill.order_id]);
+
+        if (Number(bill.version_number) !== Number(latestRows[0].latest_version)) {
+            throw new Error('Only the latest bill version can be paid.');
+        }
+
+        const [existingPayments] = await conn.execute(`
+            SELECT payment_id
+            FROM Payments
+            WHERE bill_id = ?
+        `, [bill.bill_id]);
+
+        if (existingPayments.length > 0) {
+            throw new Error('A payment has already been recorded for this bill.');
+        }
+
+        const amount = Number(bill.total_amount);
+
+        // Coursework payment record only.
+        // This does not send a charge to a credit card provider.
+        const [paymentResult] = await conn.execute(`
+            INSERT INTO Payments (
+                bill_id,
+                amount_paid,
+                payment_method,
+                payment_date
+            )
+            VALUES (?, ?, 'credit_card', NOW())
+        `, [
+            bill.bill_id,
+            amount
+        ]);
+
+        await conn.execute(`
+            UPDATE Bills
+            SET status = 'paid'
+            WHERE bill_id = ?
+        `, [bill.bill_id]);
+
+        await conn.commit();
+
+        return {
+            payment_id: paymentResult.insertId,
+            bill_id: bill.bill_id,
+            amount_paid: amount,
+            status: 'paid',
+            message: 'Payment recorded successfully.'
+        };
+
+    } catch (err) {
+        await conn.rollback();
+        throw err;
+    } finally {
+        conn.release();
+    }
+}
+
+
+
+
+async getBillDetails(billId) {
+    const [billRows] = await pool.execute(`
+        SELECT
+            b.*,
+            b.generated_at AS bill_date,
+            b.base_amount AS subtotal,
+            b.adjustments_amount AS adjustments,
+            b.adjustment_reason AS notes,
+            o.client_id,
+            o.service_address,
+            CONCAT(c.first_name, ' ', c.last_name) AS client_name,
+            c.email
+        FROM Bills b
+        JOIN Orders o
+            ON b.order_id = o.order_id
+        JOIN Clients c
+            ON o.client_id = c.client_id
+        WHERE b.bill_id = ?
+    `, [billId]);
+
+    if (billRows.length === 0) {
+        return null;
+    }
+
+    const bill = billRows[0];
+
+    const [disputes] = await pool.execute(`
+        SELECT *
+        FROM BillDisputes
+        WHERE bill_id = ?
+        ORDER BY created_at DESC
+    `, [billId]);
+
+    const [payments] = await pool.execute(`
+        SELECT *
+        FROM Payments
+        WHERE bill_id = ?
+        ORDER BY payment_date DESC
+    `, [billId]);
+
+    return {
+        bill,
+        disputes,
+        payments
+    };
+}
+
+
+
+
+
 
 }
 

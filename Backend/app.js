@@ -169,6 +169,413 @@ app.get('/dashboard/q7', async (req, res) => {
 
 
 
+// ============================================================
+// ISSUE #7: ITEMIZED QUOTE BUILDER API ROUTES
+// ============================================================
+
+// Retrieve complete details for one project request.
+app.get('/requests/:id', async (req, res) => {
+    try {
+        const db = dbService.getDbServiceInstance();
+        const data = await db.getRequestDetails(req.params.id);
+        if (!data) {
+            return res.status(404).json({
+                success: false,
+                error: 'Project request not found.'
+            });
+        }
+        res.json({
+            success: true,
+            data
+        });
+    } catch (err) {
+        res.status(500).json({
+            success: false,
+            error: err.message
+        });
+    }
+});
+
+// Create and save an itemized flooring quote.
+app.post('/quotes', async (req, res) => {
+    try {
+        const db = dbService.getDbServiceInstance();
+
+        const data = await db.createQuote(req.body);
+
+        res.status(201).json({
+            success: true,
+            data
+        });
+
+    } catch (err) {
+        res.status(400).json({
+            success: false,
+            error: err.message
+        });
+    }
+});
+
+
+
+
+// =====================================================================
+// ISSUE #8: QUOTE NEGOTIATION & HISTORY ROUTES
+// =====================================================================
+
+// Create initial quote or revised quote version.
+app.post('/quotes', async (req, res) => {
+    try {
+        const result = await db.createQuote(req.body);
+        res.json({ success: true, data: result });
+    } catch (err) {
+        res.status(400).json({ success: false, error: err.message });
+    }
+});
+
+// Get every quote version for a request.
+app.get('/requests/:id/quote-history', async (req, res) => {
+    try {
+        const data = await db.getQuoteHistory(req.params.id);
+        res.json({ success: true, data });
+    } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+// Get the negotiation conversation for a request.
+app.get('/requests/:id/negotiation', async (req, res) => {
+    try {
+        const data = await db.getNegotiationMessages(req.params.id);
+        res.json({ success: true, data });
+    } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+// Add a client message/counteroffer or contractor response.
+app.post('/negotiation/messages', async (req, res) => {
+    try {
+        const result = await db.addNegotiationMessage(req.body);
+        res.json({ success: true, data: result });
+    } catch (err) {
+        res.status(400).json({ success: false, error: err.message });
+    }
+});
+
+// Client accepts or rejects the current quote.
+app.post('/quotes/decision', async (req, res) => {
+    try {
+        const result = await db.decideQuote(req.body);
+        res.json({ success: true, data: result });
+    } catch (err) {
+        res.status(400).json({ success: false, error: err.message });
+    }
+});
+
+// Cancel a project request.
+app.post('/requests/:id/cancel', async (req, res) => {
+    try {
+        const result = await db.cancelNegotiation(req.params.id);
+        res.json({ success: true, data: result });
+    } catch (err) {
+        res.status(400).json({ success: false, error: err.message });
+    }
+});
+
+
+
+
+
+
+
+// =====================================================================
+// ISSUE #9: FLOORING ORDERS & INSTALLATION TRACKING
+// =====================================================================
+
+// Retrieve all flooring orders.
+app.get('/orders', async (req, res) => {
+    try {
+        const data = await db.getAllOrders();
+
+        res.json({
+            success: true,
+            data
+        });
+    } catch (err) {
+        res.status(500).json({
+            success: false,
+            error: err.message
+        });
+    }
+});
+
+// Retrieve one order, including its rooms and materials.
+app.get('/orders/:id', async (req, res) => {
+    try {
+        const data = await db.getOrderDetails(req.params.id);
+
+        if (!data) {
+            return res.status(404).json({
+                success: false,
+                error: 'Order not found.'
+            });
+        }
+
+        res.json({
+            success: true,
+            data
+        });
+    } catch (err) {
+        res.status(500).json({
+            success: false,
+            error: err.message
+        });
+    }
+});
+
+// Update installation progress, actual material usage, and completion.
+app.put('/orders/:id/installation', async (req, res) => {
+    try {
+        const data = await db.updateOrderInstallation(
+            req.params.id,
+            req.body
+        );
+
+        res.json({
+            success: true,
+            data
+        });
+    } catch (err) {
+        res.status(400).json({
+            success: false,
+            error: err.message
+        });
+    }
+});
+
+
+
+// =====================================================================
+// ISSUE #10: BILLING & PAYMENT ROUTES
+// =====================================================================
+
+
+// Generate a bill for a completed order.
+app.post('/orders/:id/bills', async (req, res) => {
+    try {
+        const data = await db.createBill(
+            req.params.id,
+            req.body
+        );
+
+        res.status(201).json({
+            success: true,
+            data
+        });
+
+    } catch (err) {
+        res.status(400).json({
+            success: false,
+            error: err.message
+        });
+    }
+});
+
+
+// Retrieve the current bills for Anna's billing interface.
+app.get('/bills', async (req, res) => {
+    try {
+        const data = await db.getAllBills();
+
+        res.json({
+            success: true,
+            data
+        });
+
+    } catch (err) {
+        res.status(500).json({
+            success: false,
+            error: err.message
+        });
+    }
+});
+
+
+// Retrieve an individual bill and its history-related records.
+app.get('/bills/:id', async (req, res) => {
+    try {
+        const data = await db.getBillDetails(req.params.id);
+
+        if (!data) {
+            return res.status(404).json({
+                success: false,
+                error: 'Bill not found.'
+            });
+        }
+
+        res.json({
+            success: true,
+            data
+        });
+
+    } catch (err) {
+        res.status(500).json({
+            success: false,
+            error: err.message
+        });
+    }
+});
+
+
+// Retrieve every bill version for an order.
+app.get('/orders/:id/bill-history', async (req, res) => {
+    try {
+        const data = await db.getBillHistory(req.params.id);
+
+        res.json({
+            success: true,
+            data
+        });
+
+    } catch (err) {
+        res.status(500).json({
+            success: false,
+            error: err.message
+        });
+    }
+});
+
+
+// Retrieve bills belonging to a particular client.
+app.get('/clients/:clientId/bills', async (req, res) => {
+    try {
+        const data = await db.getClientBills(req.params.clientId);
+
+        res.json({
+            success: true,
+            data
+        });
+
+    } catch (err) {
+        res.status(500).json({
+            success: false,
+            error: err.message
+        });
+    }
+});
+
+
+// Create a revised bill version.
+app.post('/bills/:id/revise', async (req, res) => {
+    try {
+        const data = await db.reviseBill(
+            req.params.id,
+            req.body
+        );
+
+        res.status(201).json({
+            success: true,
+            data
+        });
+
+    } catch (err) {
+        res.status(400).json({
+            success: false,
+            error: err.message
+        });
+    }
+});
+
+
+// Client submits a bill dispute.
+app.post('/bills/disputes', async (req, res) => {
+    try {
+        const data = await db.createBillDispute(req.body);
+
+        res.status(201).json({
+            success: true,
+            data
+        });
+
+    } catch (err) {
+        res.status(400).json({
+            success: false,
+            error: err.message
+        });
+    }
+});
+
+
+// Anna views submitted bill disputes.
+app.get('/bill-disputes', async (req, res) => {
+    try {
+        const data = await db.getBillDisputes();
+
+        res.json({
+            success: true,
+            data
+        });
+
+    } catch (err) {
+        res.status(500).json({
+            success: false,
+            error: err.message
+        });
+    }
+});
+
+
+// Anna responds to a bill dispute.
+app.post('/bill-disputes/:id/respond', async (req, res) => {
+    try {
+        const data = await db.respondToBillDispute(
+            req.params.id,
+            req.body.response
+        );
+
+        res.json({
+            success: true,
+            data
+        });
+
+    } catch (err) {
+        res.status(400).json({
+            success: false,
+            error: err.message
+        });
+    }
+});
+
+
+// Client records payment for a bill.
+app.post('/bills/:id/pay', async (req, res) => {
+    try {
+        const data = await db.recordBillPayment({
+            bill_id: req.params.id,
+            client_id: req.body.client_id
+        });
+
+        res.json({
+            success: true,
+            data
+        });
+
+    } catch (err) {
+        res.status(400).json({
+            success: false,
+            error: err.message
+        });
+    }
+});
+
+
+
+
+
+
+
+
 
 const PORT = process.env.PORT || 5050;
 app.listen(PORT, () => {

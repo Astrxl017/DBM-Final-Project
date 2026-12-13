@@ -160,6 +160,7 @@ CREATE TABLE Bills (
     status ENUM('unpaid', 'paid', 'disputed', 'revised') NOT NULL DEFAULT 'unpaid',
     generated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (order_id) REFERENCES Orders(order_id) ON DELETE CASCADE
+    UNIQUE (order_id, version_number)
 );
 
 -- 12. Bill Dispute & Contractor Response Log (Append-only)
