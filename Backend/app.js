@@ -562,6 +562,78 @@ app.post('/bills/:id/pay', async (req, res) => {
 });
 
 
+// =====================================================================
+// ISSUE #11: ANNA DASHBOARD QUERIES (#3, #5, #8, #9, #10)
+// =====================================================================
+
+// Query #3 requires the selected month and year.
+app.get('/dashboard/q3', async (req, res) => {
+    const month = Number(req.query.month);
+    const year = Number(req.query.year);
+
+    if (
+        !Number.isInteger(month) ||
+        month < 1 ||
+        month > 12 ||
+        !Number.isInteger(year) ||
+        year < 1900 ||
+        year > 9999
+    ) {
+        return res.status(400).json({
+            success: false,
+            error: 'Please provide a valid month and year.'
+        });
+    }
+
+    try {
+        const data = await db.q3MonthlyFlooringSales(month, year);
+        res.json({ success: true, data });
+    } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+// Query #5: Largest completed flooring project(s).
+app.get('/dashboard/q5', async (req, res) => {
+    try {
+        const data = await db.q5LargestFlooringProject();
+        res.json({ success: true, data });
+    } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+// Query #8: Unpaid bills outstanding more than 7 days.
+app.get('/dashboard/q8', async (req, res) => {
+    try {
+        const data = await db.q8OverdueBills();
+        res.json({ success: true, data });
+    } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+// Query #9: Clients with repeated overdue bills and no qualifying timely payment.
+app.get('/dashboard/q9', async (req, res) => {
+    try {
+        const data = await db.q9ProblemCustomers();
+        res.json({ success: true, data });
+    } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+// Query #10: Clients who paid every current bill within 24 hours.
+app.get('/dashboard/q10', async (req, res) => {
+    try {
+        const data = await db.q10ExcellentCustomers();
+        res.json({ success: true, data });
+    } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+
 
 
 app.use((err, req, res, next) => {

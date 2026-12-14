@@ -86,6 +86,7 @@ CREATE TABLE Quotes (
     note TEXT NULL,
     status ENUM('sent', 'accepted', 'rejected', 'countered', 'superseded') NOT NULL DEFAULT 'sent',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    accepted_at DATETIME NULL,
     FOREIGN KEY (request_id) REFERENCES ProjectRequests(request_id) ON DELETE CASCADE
 );
 

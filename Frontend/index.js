@@ -356,6 +356,178 @@ document.querySelector('#btn-q7').addEventListener('click', async () => {
 // Mahim FRONTEND LOGIC (Quotes, Orders, Billing, Q3,5,8,9,10)
 // =====================================================================
 
+// Set Query #3's default values to the current month and year.
+const annaToday = new Date();
+
+document.querySelector('#anna-q3-month').value =
+    String(annaToday.getMonth() + 1);
+
+document.querySelector('#anna-q3-year').value =
+    annaToday.getFullYear();
+
+function renderAnnaAnalyticsTable(title, rows) {
+    document.querySelector('#anna-analytics-result-title').textContent =
+        title;
+
+    const thead = document.querySelector('#anna-analytics-result-head');
+    const tbody = document.querySelector('#anna-analytics-result-body');
+
+    thead.innerHTML = '';
+    tbody.innerHTML = '';
+
+    if (!Array.isArray(rows) || rows.length === 0) {
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+
+        td.textContent = 'No matching records found.';
+        td.colSpan = 1;
+
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+        return;
+    }
+
+    const columns = Object.keys(rows[0]);
+
+    const headerRow = document.createElement('tr');
+
+    columns.forEach(column => {
+        const th = document.createElement('th');
+        th.textContent = column;
+        headerRow.appendChild(th);
+    });
+
+    thead.appendChild(headerRow);
+
+    rows.forEach(record => {
+        const tr = document.createElement('tr');
+
+        columns.forEach(column => {
+            const td = document.createElement('td');
+            const value = record[column];
+
+            if (value === null || value === undefined) {
+                td.textContent = '';
+            } else if (
+                /amount|price|paid/i.test(column) &&
+                Number.isFinite(Number(value))
+            ) {
+                td.textContent = `$${Number(value).toFixed(2)}`;
+            } else {
+                td.textContent = String(value);
+            }
+
+            tr.appendChild(td);
+        });
+
+        tbody.appendChild(tr);
+    });
+}
+
+
+// Common function for running Queries #3, #5, #8, #9, and #10.
+async function runAnnaAnalyticsQuery(endpoint, title) {
+    try {
+        const res = await fetch(`${API}${endpoint}`);
+        const json = await res.json();
+
+        if (!res.ok || !json.success) {
+            throw new Error(json.error || 'Dashboard query failed.');
+        }
+
+        renderAnnaAnalyticsTable(title, json.data);
+
+    } catch (err) {
+        console.error(err);
+
+        document.querySelector('#anna-analytics-result-title').textContent =
+            `${title} — Error`;
+
+        const thead =
+            document.querySelector('#anna-analytics-result-head');
+
+        const tbody =
+            document.querySelector('#anna-analytics-result-body');
+
+        thead.innerHTML = '';
+        tbody.innerHTML = '';
+
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+
+        td.textContent = err.message;
+
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+    }
+}
+
+
+// Query #3: This Month's Flooring Sales.
+document.querySelector('#btn-anna-q3')
+    .addEventListener('click', async () => {
+
+        const month =
+            document.querySelector('#anna-q3-month').value;
+
+        const year =
+            document.querySelector('#anna-q3-year').value.trim();
+
+        if (!month || !year) {
+            alert('Please select a month and enter a year.');
+            return;
+        }
+
+        const params = new URLSearchParams({
+            month,
+            year
+        });
+
+        await runAnnaAnalyticsQuery(
+            `/dashboard/q3?${params.toString()}`,
+            `Query #3: Flooring Sales for ${month}/${year}`
+        );
+    });
+
+
+// Query #5: Largest Flooring Project.
+document.querySelector('#btn-anna-q5')
+    .addEventListener('click', async () => {
+        await runAnnaAnalyticsQuery(
+            '/dashboard/q5',
+            'Query #5: Largest Flooring Project'
+        );
+    });
+
+
+// Query #8: Overdue Bills.
+document.querySelector('#btn-anna-q8')
+    .addEventListener('click', async () => {
+        await runAnnaAnalyticsQuery(
+            '/dashboard/q8',
+            'Query #8: Overdue Bills'
+        );
+    });
+
+
+// Query #9: Problem Customers.
+document.querySelector('#btn-anna-q9')
+    .addEventListener('click', async () => {
+        await runAnnaAnalyticsQuery(
+            '/dashboard/q9',
+            'Query #9: Problem Customers'
+        );
+    });
+
+
+// Query #10: Excellent Customers.
+document.querySelector('#btn-anna-q10')
+    .addEventListener('click', async () => {
+        await runAnnaAnalyticsQuery(
+            '/dashboard/q10',
+            'Query #10: Excellent Customers'
+        );
+    });
 
 
 // ============================================================

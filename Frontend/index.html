@@ -838,17 +838,106 @@
 </section>
 
 
+<!-- ===================================================== -->
+<!-- ISSUE #11: ANNA DASHBOARD ANALYTICS                   -->
+<!-- ===================================================== -->
+
+<section id="anna-analytics-section">
+
+    <h3>Anna Johnson's Dashboard — Sales & Billing Analytics</h3>
+
+    <!-- Query #3 -->
+    <div>
+        <h4>Query #3: This Month's Flooring Sales</h4>
+
+        <label for="anna-q3-month">Month:</label>
+        <select id="anna-q3-month">
+            <option value="1">January</option>
+            <option value="2">February</option>
+            <option value="3">March</option>
+            <option value="4">April</option>
+            <option value="5">May</option>
+            <option value="6">June</option>
+            <option value="7">July</option>
+            <option value="8">August</option>
+            <option value="9">September</option>
+            <option value="10">October</option>
+            <option value="11">November</option>
+            <option value="12">December</option>
+        </select>
+
+        <label for="anna-q3-year">Year:</label>
+        <input
+            type="number"
+            id="anna-q3-year"
+            min="1900"
+            max="9999"
+            step="1"
+        >
+
+        <button type="button" id="btn-anna-q3">
+            Run Query #3
+        </button>
+    </div>
+
+    <hr>
+
+    <!-- Query #5 -->
+    <div>
+        <h4>Query #5: Largest Flooring Project</h4>
+
+        <button type="button" id="btn-anna-q5">
+            Run Query #5
+        </button>
+    </div>
+
+    <hr>
+
+    <!-- Query #8 -->
+    <div>
+        <h4>Query #8: Overdue Bills</h4>
+
+        <button type="button" id="btn-anna-q8">
+            Run Query #8
+        </button>
+    </div>
+
+    <hr>
+
+    <!-- Query #9 -->
+    <div>
+        <h4>Query #9: Problem Customers</h4>
+
+        <button type="button" id="btn-anna-q9">
+            Run Query #9
+        </button>
+    </div>
+
+    <hr>
+
+    <!-- Query #10 -->
+    <div>
+        <h4>Query #10: Excellent Customers</h4>
+
+        <button type="button" id="btn-anna-q10">
+            Run Query #10
+        </button>
+    </div>
+
+    <hr>
+
+    <!-- Separate results table for Anna's queries -->
+    <h4 id="anna-analytics-result-title">Query Results</h4>
+
+    <table id="anna-analytics-result-table">
+        <thead id="anna-analytics-result-head"></thead>
+        <tbody id="anna-analytics-result-body"></tbody>
+    </table>
+
+</section>
 
 
 
-
-
-
-
-
-
-
-    
 
   </main>
   <script src="index.js"></script>

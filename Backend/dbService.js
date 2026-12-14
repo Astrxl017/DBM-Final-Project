@@ -870,6 +870,7 @@ async addNegotiationMessage(data) {
 }
 
 // Accept or reject the current quote.
+// Accept or reject the current quote.
 async decideQuote(data) {
     const quoteId = Number(data.quote_id);
     const decisionInput = String(data.decision || '').toLowerCase();
@@ -943,7 +944,12 @@ async decideQuote(data) {
             throw new Error('This quote is no longer available for a decision.');
         }
 
+        // ============================================================
+        // ACCEPT QUOTE
+        // ============================================================
+
         if (decision === 'accepted') {
+
             // Determine the agreed installation date.
             const scheduledDate =
                 quote.proposed_install_date ||
@@ -955,10 +961,13 @@ async decideQuote(data) {
                 );
             }
 
-            // Mark the selected quote as accepted.
+            // Mark the selected quote as accepted and record
+            // the exact date and time when it was accepted.
             await conn.execute(`
                 UPDATE Quotes
-                SET status = 'accepted'
+                SET
+                    status = 'accepted',
+                    accepted_at = CURRENT_TIMESTAMP
                 WHERE quote_id = ?
             `, [quoteId]);
 
@@ -978,7 +987,7 @@ async decideQuote(data) {
                 WHERE request_id = ?
             `, [quote.request_id]);
 
-            // Generate the order automatically.
+            // Generate the flooring order automatically.
             const [orderResult] = await conn.execute(`
                 INSERT INTO Orders (
                     request_id,
@@ -1088,7 +1097,10 @@ async decideQuote(data) {
             };
         }
 
-        // Rejection decision.
+        // ============================================================
+        // REJECT QUOTE
+        // ============================================================
+
         await conn.execute(`
             UPDATE Quotes
             SET status = 'rejected'
@@ -1950,12 +1962,14 @@ async respondToBillDispute(disputeId, response) {
 
 
 
+// Record payment for a bill.
 async recordBillPayment(data) {
     const conn = await pool.getConnection();
 
     try {
         await conn.beginTransaction();
 
+        // Retrieve the bill and verify its associated client.
         const [billRows] = await conn.execute(`
             SELECT
                 b.*,
@@ -1981,6 +1995,7 @@ async recordBillPayment(data) {
             throw new Error('Only unpaid bills can be paid.');
         }
 
+        // Verify that this is the latest version of the bill.
         const [latestRows] = await conn.execute(`
             SELECT MAX(version_number) AS latest_version
             FROM Bills
@@ -1991,6 +2006,7 @@ async recordBillPayment(data) {
             throw new Error('Only the latest bill version can be paid.');
         }
 
+        // Prevent duplicate payments.
         const [existingPayments] = await conn.execute(`
             SELECT payment_id
             FROM Payments
@@ -2003,21 +2019,22 @@ async recordBillPayment(data) {
 
         const amount = Number(bill.total_amount);
 
-        // Coursework payment record only.
-        // This does not send a charge to a credit card provider.
+        // Record the payment using the actual Payments table columns.
         const [paymentResult] = await conn.execute(`
             INSERT INTO Payments (
                 bill_id,
+                client_id,
                 amount_paid,
-                payment_method,
-                payment_date
+                paid_at
             )
-            VALUES (?, ?, 'credit_card', NOW())
+            VALUES (?, ?, ?, CURRENT_TIMESTAMP)
         `, [
             bill.bill_id,
+            bill.client_id,
             amount
         ]);
 
+        // Update the bill status after successful payment recording.
         await conn.execute(`
             UPDATE Bills
             SET status = 'paid'
@@ -2041,8 +2058,6 @@ async recordBillPayment(data) {
         conn.release();
     }
 }
-
-
 
 
 async getBillDetails(billId) {
@@ -2092,11 +2107,236 @@ async getBillDetails(billId) {
     };
 }
 
+// =====================================================================
+// ISSUE #11: ANNA'S DASHBOARD QUERIES (#3, #5, #8, #9, #10)
+// =====================================================================
 
+// Query #3: This Month's Flooring Sales
+async q3MonthlyFlooringSales(month, year) {
+    const selectedMonth = Number(month);
+    const selectedYear = Number(year);
 
+    if (
+        !Number.isInteger(selectedMonth) ||
+        selectedMonth < 1 ||
+        selectedMonth > 12 ||
+        !Number.isInteger(selectedYear) ||
+        selectedYear < 1900 ||
+        selectedYear > 9999
+    ) {
+        throw new Error('Please provide a valid month and year.');
+    }
 
+    const startDate =
+        `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-01`;
 
+    const [rows] = await pool.execute(`
+        SELECT
+            c.client_id,
+            CONCAT(c.first_name, ' ', c.last_name) AS client,
+            o.order_id AS project_order,
+            q.accepted_at AS accepted_date,
+            q.total_quoted_price AS quoted_amount,
+            o.scheduled_install_date
+        FROM Quotes q
+        JOIN ProjectRequests pr
+            ON q.request_id = pr.request_id
+        JOIN Clients c
+            ON pr.client_id = c.client_id
+        JOIN Orders o
+            ON o.accepted_quote_id = q.quote_id
+        WHERE q.status = 'accepted'
+          AND q.accepted_at >= ?
+          AND q.accepted_at < DATE_ADD(?, INTERVAL 1 MONTH)
+        ORDER BY q.accepted_at, o.order_id
+    `, [startDate, startDate]);
 
+    return rows;
 }
 
+
+// Query #5: Largest Flooring Project
+// Returns every completed order tied for the largest floor area.
+async q5LargestFlooringProject() {
+    const [rows] = await pool.execute(`
+        WITH completed_project_sizes AS (
+            SELECT
+                o.order_id,
+                o.client_id,
+                CONCAT(c.first_name, ' ', c.last_name) AS client,
+                COALESCE(SUM(rr.square_footage), 0) AS total_installed_sqft,
+                o.completion_date,
+                o.agreed_price AS total_project_price
+            FROM Orders o
+            JOIN Clients c
+                ON o.client_id = c.client_id
+            LEFT JOIN RequestRooms rr
+                ON rr.request_id = o.request_id
+            WHERE o.status = 'completed'
+            GROUP BY
+                o.order_id,
+                o.client_id,
+                c.first_name,
+                c.last_name,
+                o.completion_date,
+                o.agreed_price
+        )
+        SELECT
+            client,
+            order_id AS project_order,
+            total_installed_sqft,
+            completion_date,
+            total_project_price
+        FROM completed_project_sizes
+        WHERE total_installed_sqft = (
+            SELECT MAX(total_installed_sqft)
+            FROM completed_project_sizes
+        )
+        ORDER BY order_id
+    `);
+
+    return rows;
+}
+
+
+// Query #8: Overdue Bills
+async q8OverdueBills() {
+    const [rows] = await pool.execute(`
+        SELECT
+            c.client_id,
+            CONCAT(c.first_name, ' ', c.last_name) AS client,
+            b.bill_id AS bill_number,
+            b.generated_at AS bill_date,
+            b.total_amount AS amount_due,
+            TIMESTAMPDIFF(
+                DAY,
+                b.generated_at,
+                CURRENT_TIMESTAMP
+            ) AS days_outstanding
+        FROM Bills b
+        JOIN Orders o
+            ON b.order_id = o.order_id
+        JOIN Clients c
+            ON o.client_id = c.client_id
+        WHERE b.status = 'unpaid'
+          AND b.generated_at < DATE_SUB(
+                CURRENT_TIMESTAMP,
+                INTERVAL 7 DAY
+          )
+        ORDER BY b.generated_at, b.bill_id
+    `);
+
+    return rows;
+}
+
+
+// Query #9: Problem Customers
+async q9ProblemCustomers() {
+    const [rows] = await pool.execute(`
+        SELECT
+            c.client_id,
+            CONCAT(c.first_name, ' ', c.last_name) AS client,
+            COUNT(DISTINCT b.bill_id) AS overdue_bill_count
+        FROM Clients c
+        JOIN Orders o
+            ON o.client_id = c.client_id
+        JOIN Bills b
+            ON b.order_id = o.order_id
+        LEFT JOIN Payments p
+            ON p.bill_id = b.bill_id
+        WHERE b.status <> 'revised'
+          AND (
+                (
+                    b.status IN ('unpaid', 'disputed')
+                    AND p.payment_id IS NULL
+                    AND b.generated_at < DATE_SUB(
+                        CURRENT_TIMESTAMP,
+                        INTERVAL 7 DAY
+                    )
+                )
+                OR
+                p.paid_at > DATE_ADD(
+                    b.generated_at,
+                    INTERVAL 7 DAY
+                )
+              )
+        GROUP BY
+            c.client_id,
+            c.first_name,
+            c.last_name
+        HAVING COUNT(DISTINCT b.bill_id) >= 2
+           AND NOT EXISTS (
+                SELECT 1
+                FROM Orders o2
+                JOIN Bills b2
+                    ON b2.order_id = o2.order_id
+                JOIN Payments p2
+                    ON p2.bill_id = b2.bill_id
+                WHERE o2.client_id = c.client_id
+                  AND b2.status <> 'revised'
+                  AND p2.paid_at > DATE_ADD(
+                        b2.generated_at,
+                        INTERVAL 7 DAY
+                  )
+                  AND p2.paid_at <= DATE_ADD(
+                        b2.generated_at,
+                        INTERVAL 14 DAY
+                  )
+           )
+        ORDER BY overdue_bill_count DESC, client
+    `);
+
+    return rows;
+}
+
+
+// Query #10: Excellent Customers
+async q10ExcellentCustomers() {
+    const [rows] = await pool.execute(`
+        SELECT
+            c.client_id,
+            CONCAT(c.first_name, ' ', c.last_name) AS client,
+            COUNT(*) AS bill_count,
+            SUM(p.amount_paid) AS total_paid,
+            ROUND(
+                AVG(
+                    TIMESTAMPDIFF(
+                        SECOND,
+                        b.generated_at,
+                        p.paid_at
+                    ) / 3600.0
+                ),
+                2
+            ) AS average_payment_time_hours
+        FROM Clients c
+        JOIN Orders o
+            ON o.client_id = c.client_id
+        JOIN Bills b
+            ON b.order_id = o.order_id
+        LEFT JOIN Payments p
+            ON p.bill_id = b.bill_id
+        WHERE b.status <> 'revised'
+        GROUP BY
+            c.client_id,
+            c.first_name,
+            c.last_name
+        HAVING COUNT(*) >= 1
+           AND COUNT(*) = SUM(
+                CASE
+                    WHEN b.status = 'paid'
+                     AND p.payment_id IS NOT NULL
+                     AND p.paid_at <= DATE_ADD(
+                            b.generated_at,
+                            INTERVAL 24 HOUR
+                     )
+                    THEN 1
+                    ELSE 0
+                END
+           )
+        ORDER BY total_paid DESC, client
+    `);
+
+    return rows;
+    }
+}
 module.exports = DbService;
