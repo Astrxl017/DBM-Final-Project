@@ -33,9 +33,28 @@
       <input type="email" id="reg-email" placeholder="Email" />
       <input type="password" id="reg-password" placeholder="Password" />
       <br />
-      <input type="text" id="reg-cc-num" placeholder="Credit Card Number" />
-      <input type="text" id="reg-cc-exp" placeholder="Expiry (MM/YY)" />
-      <input type="text" id="reg-cc-cvv" placeholder="CVV" />
+      <label for="reg-card-brand">Simulated Card Brand:</label>
+<select id="reg-card-brand">
+    <option value="Visa">Visa</option>
+    <option value="Mastercard">Mastercard</option>
+    <option value="American Express">American Express</option>
+    <option value="Discover">Discover</option>
+    <option value="Other">Other</option>
+</select>
+
+<input
+    type="text"
+    id="reg-card-last-four"
+    maxlength="4"
+    inputmode="numeric"
+    placeholder="Last 4 digits"
+/>
+
+<input
+    type="text"
+    id="reg-card-expiration"
+    placeholder="Expiration (MM/YYYY)"
+/>
       <button id="btn-register">Register Client</button>
     </section>
 
@@ -75,6 +94,7 @@
       </select>
       <input type="text" id="prod-dimensions" placeholder='Dimensions (e.g. 12" x 24")' />
       <input type="number" id="prod-sqft-box" placeholder="Sq. Ft. per Box" step="0.01" />
+    <input type="number" id="prod-sqft-piece" placeholder="Sq. Ft. per Piece" step="0.01" min="0" />
       <input type="text" id="prod-desc" placeholder="Optional Description" />
       <button id="btn-save-product">Add Product</button>
       <button id="btn-cancel-edit" style="display:none;">Cancel Edit</button>
@@ -182,6 +202,30 @@
 
         <div id="quote-request-summary"></div>
 
+        <div id="request-rejection-panel">
+    <h4>Reject Project Request</h4>
+
+    <p>
+        If the project cannot be accepted, provide an explanation
+        for the client before rejecting the request.
+    </p>
+
+    <textarea
+        id="request-rejection-reason"
+        rows="3"
+        cols="60"
+        placeholder="Explain why this project request is being rejected..."
+    ></textarea>
+
+    <br>
+
+    <button type="button" id="btn-reject-project-request">
+        Reject Project Request
+    </button>
+
+    <p id="request-rejection-status"></p>
+</div>
+
         <h4>Requested Rooms and Flooring Products</h4>
 
         <table>
@@ -224,6 +268,14 @@
                     required
                 >
             </label>
+
+            <label>
+        Proposed Installation End Date:
+        <input
+            type="date"
+            id="quote-install-end-date"
+        >
+</label>
 
         </div>
 
@@ -305,11 +357,17 @@
 
 
 <!-- ========================================================= -->
-<!-- ISSUE #8: QUOTE NEGOTIATION & HISTORY -->
+<!-- ISSUE #8: APPEND-ONLY QUOTE NEGOTIATION & HISTORY         -->
 <!-- ========================================================= -->
 
 <section id="negotiation-section">
+
     <h2>Quote Negotiation & History</h2>
+
+    <p>
+        Every quote version, negotiation message, counterproposal,
+        and decision is recorded in the project's negotiation history.
+    </p>
 
     <label for="negotiation-request-select">
         Select Project Request:
@@ -323,40 +381,76 @@
         Load Negotiation
     </button>
 
-    <h3>Quote History</h3>
+    <p id="negotiation-status" aria-live="polite"></p>
+
+    <hr>
+
+    <h3>All Quote Versions</h3>
+
+    <p>
+        Previous quote versions remain available after Anna submits a
+        revised quote. Each saved quote is a separate version.
+    </p>
 
     <div id="quote-history">
         <p>Select a project request to view its quote history.</p>
     </div>
 
-    <h3>Negotiation Conversation</h3>
+    <hr>
+
+    <h3>Chronological Negotiation Audit Trail</h3>
+
+    <p>
+        This timeline displays quote submissions, counterproposals,
+        messages, acceptances, rejections, and cancellations in order.
+    </p>
 
     <div id="negotiation-messages">
-        <p>No conversation loaded.</p>
+        <p>No negotiation history loaded.</p>
     </div>
 
-    <h3>Send a Message or Counteroffer</h3>
+    <hr>
+
+    <h3>Send a Message or Counterproposal</h3>
+
+    <p>
+        Clients can submit questions, notes, or counterproposals.
+        Anna can send responses here and create revised quote versions
+        using the Itemized Quote Builder above.
+    </p>
 
     <label for="negotiation-sender">Sending as:</label>
+
     <select id="negotiation-sender">
         <option value="client">Client</option>
         <option value="contractor">Anna / Contractor</option>
     </select>
 
+    <br>
+
     <label for="negotiation-quote-select">Related Quote:</label>
+
     <select id="negotiation-quote-select">
         <option value="">No specific quote</option>
     </select>
 
+    <br>
+
     <label for="negotiation-message-text">Message:</label>
+
+    <br>
+
     <textarea
         id="negotiation-message-text"
         rows="4"
-        placeholder="Enter a question, response, or counterproposal..."
+        cols="60"
+        placeholder="Enter a question, response, note, or counterproposal..."
     ></textarea>
 
+    <br>
+
     <label for="negotiation-proposed-price">
-        Proposed Price (optional):
+        Counterproposal Price (optional):
     </label>
 
     <input
@@ -367,25 +461,52 @@
         placeholder="Example: 5500.00"
     />
 
+    <br>
+
     <button type="button" id="btn-send-negotiation">
-        Send Message
+        Send Message / Counterproposal
     </button>
 
-    <p id="negotiation-status"></p>
+    <hr>
 
     <h3>Client Quote Decision</h3>
 
-    <button type="button" id="btn-accept-quote">
+    <p>
+        The client can accept or reject the latest quote version.
+        Rejecting the quote ends the project request.
+    </p>
+
+    <button type="button" id="btn-accept-quote" disabled>
         Accept Current Quote
     </button>
 
-    <button type="button" id="btn-reject-quote">
-        Reject Current Quote
+    <button type="button" id="btn-reject-quote" disabled>
+        Reject Quote & End Request
     </button>
 
-    <button type="button" id="btn-cancel-negotiation">
+    <hr>
+
+    <h3>Cancel Project Request</h3>
+
+    <label for="negotiation-cancel-note">
+        Cancellation Note (optional):
+    </label>
+
+    <br>
+
+    <textarea
+        id="negotiation-cancel-note"
+        rows="3"
+        cols="60"
+        placeholder="Explain why the project request is being canceled..."
+    ></textarea>
+
+    <br>
+
+    <button type="button" id="btn-cancel-negotiation" disabled>
         Cancel Project Request
     </button>
+
 </section>
 
 
@@ -402,6 +523,10 @@
 <section id="orders-installation-section">
 
     <h2>Flooring Orders & Installation Tracking</h2>
+
+    <!-- =========================================================
+         ORDER SELECTION
+    ========================================================== -->
 
     <div>
         <h3>Flooring Orders</h3>
@@ -425,6 +550,10 @@
 
     <hr>
 
+    <!-- =========================================================
+         ORDER INFORMATION
+    ========================================================== -->
+
     <div>
         <h3>Order Information</h3>
 
@@ -434,6 +563,42 @@
     </div>
 
     <hr>
+
+    <!-- =========================================================
+         ACCEPTED QUOTE SNAPSHOT
+    ========================================================== -->
+
+    <div>
+        <h3>Accepted Quote Snapshot</h3>
+
+        <div id="order-quote-summary">
+            Select an order to view its accepted quote.
+        </div>
+
+        <h4>Accepted Quote Line Items</h4>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Item Type</th>
+                    <th>Description</th>
+                    <th>Room</th>
+                    <th>Product</th>
+                    <th>Quantity</th>
+                    <th>Unit Cost</th>
+                    <th>Subtotal</th>
+                </tr>
+            </thead>
+
+            <tbody id="order-quote-items-body"></tbody>
+        </table>
+    </div>
+
+    <hr>
+
+    <!-- =========================================================
+         ROOMS AND AREAS
+    ========================================================== -->
 
     <div>
         <h3>Rooms and Areas</h3>
@@ -457,14 +622,26 @@
 
     <hr>
 
+    <!-- =========================================================
+         ORDER MATERIALS
+    ========================================================== -->
+
     <div>
         <h3>Order Materials</h3>
+
+        <p>
+            Enter the actual quantity used for each material.
+            Materials are tracked separately for each room.
+            Actual quantities are required before completing an order.
+        </p>
 
         <table>
             <thead>
                 <tr>
+                    <th>Room</th>
                     <th>Product</th>
-                    <th>Estimated Quantity</th>
+                    <th>Pricing Unit</th>
+                    <th>Expected Quantity</th>
                     <th>Unit Price</th>
                     <th>Actual Quantity Used</th>
                 </tr>
@@ -476,6 +653,10 @@
 
     <hr>
 
+    <!-- =========================================================
+         INSTALLATION PROGRESS AND COMPLETION
+    ========================================================== -->
+
     <div>
         <h3>Installation Progress</h3>
 
@@ -483,7 +664,7 @@
 
         <select id="order-status">
             <option value="scheduled">Scheduled</option>
-            <option value="in_progress">In Progress</option>
+            <option value="in progress">In Progress</option>
             <option value="completed">Completed</option>
             <option value="canceled">Canceled</option>
         </select>
@@ -516,7 +697,7 @@
             id="completion-notes"
             rows="4"
             cols="60"
-            placeholder="Enter installation or completion notes..."
+            placeholder="Enter installation details, work completed, or other completion notes..."
         ></textarea>
 
         <br><br>
@@ -535,7 +716,7 @@
 
 
 <!-- =================================================================
-     ISSUE #10: BILLING & PAYMENT
+     ISSUE #10: BILLING & SIMULATED PAYMENT PROCESSING
 ================================================================== -->
 
 <section id="billing-section">
@@ -543,68 +724,57 @@
     <h2>Billing & Payment</h2>
 
     <!-- =========================================================
-         ANNA: BILL GENERATION
+         ANNA: GENERATE FINAL BILL
     ========================================================== -->
 
     <div id="anna-billing-panel">
 
-        <h3>Generate a Bill</h3>
+        <h3>Generate Final Bill</h3>
 
         <label for="bill-order-id">Completed Order ID:</label>
-        <input
-            type="number"
-            id="bill-order-id"
-            min="1"
-            placeholder="Enter order ID"
-        >
+        <input type="number" id="bill-order-id" min="1"
+               placeholder="Enter order ID">
 
-        <br><br>
-
-        <label for="bill-subtotal">Subtotal (optional):</label>
-        <input
-            type="number"
-            id="bill-subtotal"
-            min="0"
-            step="0.01"
-            placeholder="Defaults to agreed order price"
-        >
-
-        <br><br>
-
-        <label for="bill-adjustments">
-            Additional Charges / Discounts:
-        </label>
-
-        <input
-            type="number"
-            id="bill-adjustments"
-            step="0.01"
-            value="0"
-        >
+        <h4>Bill Adjustments</h4>
 
         <p>
-            Positive values add charges.
-            Negative values represent discounts or credits.
+            Add individual charges, discounts, and credits.
+            The base amount will automatically come from the
+            accepted order price.
         </p>
 
+        <table>
+            <thead>
+                <tr>
+                    <th>Adjustment Type</th>
+                    <th>Description</th>
+                    <th>Quantity</th>
+                    <th>Unit Price</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody id="bill-adjustments-body">
+            </tbody>
+        </table>
+
+        <button type="button" id="btn-add-bill-adjustment">
+            + Add Adjustment
+        </button>
+
+        <br><br>
+
         <label for="bill-notes">Bill Notes:</label>
-
         <br>
-
-        <textarea
-            id="bill-notes"
-            rows="3"
-            cols="60"
-            placeholder="Describe additional charges, repairs, discounts, or credits..."
-        ></textarea>
+        <textarea id="bill-notes" rows="3" cols="60"
+            placeholder="Explain the additional charges, repairs, discounts, or credits..."></textarea>
 
         <br><br>
 
         <button type="button" id="btn-generate-bill">
-            Generate Bill
+            Generate Final Bill
         </button>
 
-        <p id="bill-generation-message"></p>
+        <p id="bill-generation-message" aria-live="polite"></p>
 
     </div>
 
@@ -614,7 +784,7 @@
          ANNA: CURRENT BILLS
     ========================================================== -->
 
-    <div>
+    <div id="anna-current-bills">
 
         <h3>Current Bills</h3>
 
@@ -632,9 +802,9 @@
                     <th>Bill Date</th>
                     <th>Total Amount</th>
                     <th>Status</th>
+                    <th>Actions</th>
                 </tr>
             </thead>
-
             <tbody id="anna-bills-body"></tbody>
         </table>
 
@@ -643,77 +813,66 @@
     <hr>
 
     <!-- =========================================================
-         ANNA: BILL REVISION
+         ANNA: REVISE A BILL
     ========================================================== -->
 
-    <div>
+    <div id="anna-bill-revision">
 
-        <h3>Revise a Bill</h3>
+        <h3>Create Revised Bill</h3>
+
+        <p>
+            A revised bill creates a new version. Previous bill
+            versions and their line items are preserved.
+        </p>
 
         <label for="revision-bill-id">Existing Bill ID:</label>
+        <input type="number" id="revision-bill-id" min="1"
+               placeholder="Enter latest bill ID">
 
-        <input
-            type="number"
-            id="revision-bill-id"
-            min="1"
-            placeholder="Enter bill ID"
-        >
+        <h4>Revised Adjustments</h4>
 
-        <br><br>
+        <table>
+            <thead>
+                <tr>
+                    <th>Adjustment Type</th>
+                    <th>Description</th>
+                    <th>Quantity</th>
+                    <th>Unit Price</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody id="revision-adjustments-body"></tbody>
+        </table>
 
-        <label for="revision-subtotal">Revised Subtotal:</label>
-
-        <input
-            type="number"
-            id="revision-subtotal"
-            min="0"
-            step="0.01"
-            placeholder="Leave blank to retain existing subtotal"
-        >
-
-        <br><br>
-
-        <label for="revision-adjustments">
-            Revised Charges / Discounts:
-        </label>
-
-        <input
-            type="number"
-            id="revision-adjustments"
-            step="0.01"
-            value="0"
-        >
+        <button type="button" id="btn-add-revision-adjustment">
+            + Add Adjustment
+        </button>
 
         <br><br>
 
         <label for="revision-notes">Reason for Revision:</label>
-
         <br>
 
-        <textarea
-            id="revision-notes"
-            rows="3"
-            cols="60"
-            placeholder="Explain the additional charges, changes, discount, or credit..."
-        ></textarea>
+        <textarea id="revision-notes" rows="3" cols="60"
+            placeholder="Explain why this bill is being revised..."></textarea>
 
         <br><br>
 
         <button type="button" id="btn-revise-bill">
-            Create Revised Bill
+            Create New Bill Version
         </button>
 
-        <p id="bill-revision-message"></p>
+        <p id="bill-revision-message" aria-live="polite"></p>
 
     </div>
 
     <hr>
 
     <!-- =========================================================
-         ANNA: BILL DISPUTES
+         ANNA: CLIENT BILL DISPUTES
     ========================================================== -->
 
-    <div>
+    <div id="anna-bill-disputes">
 
         <h3>Client Bill Disputes</h3>
 
@@ -727,21 +886,166 @@
                     <th>Dispute ID</th>
                     <th>Bill ID</th>
                     <th>Client</th>
-                    <th>Dispute Reason</th>
-                    <th>Previous Responses</th>
-                    <th>Anna's Response</th>
+                    <th>Dispute Explanation</th>
+                    <th>Submission Date</th>
+                    <th>Responses</th>
+                    <th>Action</th>
                 </tr>
             </thead>
 
             <tbody id="anna-disputes-body"></tbody>
         </table>
 
+        <h4>Respond to a Dispute</h4>
+
+        <label for="anna-response-dispute-id">Dispute ID:</label>
+        <input type="number" id="anna-response-dispute-id"
+               min="1" placeholder="Enter dispute ID">
+
+        <br><br>
+
+        <label for="anna-response-type">Response Type:</label>
+
+        <select id="anna-response-type">
+            <option value="explanation">Explanation Only</option>
+            <option value="discount">Issue Discount</option>
+            <option value="credit">Issue Credit</option>
+            <option value="revised_bill">Generate Revised Bill</option>
+        </select>
+
+        <br><br>
+
+        <label for="anna-response-text">Response Explanation:</label>
+        <br>
+
+        <textarea id="anna-response-text" rows="4" cols="60"
+            placeholder="Explain your response to the client's dispute..."></textarea>
+
+        <br><br>
+
+        <div id="anna-response-adjustment-panel" style="display:none;">
+
+            <label for="anna-response-adjustment-amount">
+                Discount / Credit Amount:
+            </label>
+
+            <input type="number"
+                   id="anna-response-adjustment-amount"
+                   min="0.01"
+                   step="0.01"
+                   placeholder="Amount">
+
+            <br><br>
+
+            <label for="anna-response-adjustment-description">
+                Adjustment Description:
+            </label>
+
+            <input type="text"
+                   id="anna-response-adjustment-description"
+                   placeholder="Describe the discount or credit">
+
+        </div>
+
+        <div id="anna-response-revision-panel" style="display:none;">
+
+            <h4>Revised Bill Adjustments</h4>
+
+            <table>
+                <thead>
+                    <tr>
+                        <th>Adjustment Type</th>
+                        <th>Description</th>
+                        <th>Quantity</th>
+                        <th>Unit Price</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+
+                <tbody id="dispute-revision-adjustments-body"></tbody>
+            </table>
+
+            <button type="button" id="btn-add-dispute-revision-adjustment">
+                + Add Adjustment
+            </button>
+
+        </div>
+
+        <br>
+
+        <button type="button" id="btn-submit-dispute-response">
+            Submit Dispute Response
+        </button>
+
+        <p id="anna-dispute-response-message" aria-live="polite"></p>
+
     </div>
 
     <hr>
 
     <!-- =========================================================
-         CLIENT: VIEW BILLS AND PAYMENT
+         CLIENT: REGISTERED SIMULATED PAYMENT METHOD
+    ========================================================== -->
+
+    <div id="client-payment-method-panel">
+
+        <h3>My Registered Payment Method</h3>
+
+        <p>
+            This project uses simulated card processing.
+            Only fictional card details and safe card metadata
+            should be entered. No actual payments are made.
+        </p>
+
+        <div id="saved-payment-method">
+            No payment method loaded.
+        </div>
+
+        <h4>Register or Update Simulated Card</h4>
+
+        <label for="payment-card-brand">Card Brand:</label>
+
+        <select id="payment-card-brand">
+            <option value="Visa">Visa</option>
+            <option value="Mastercard">Mastercard</option>
+            <option value="American Express">American Express</option>
+            <option value="Discover">Discover</option>
+            <option value="Other">Other</option>
+        </select>
+
+        <br><br>
+
+        <label for="payment-card-last-four">Last Four Digits:</label>
+
+        <input type="text"
+               id="payment-card-last-four"
+               maxlength="4"
+               inputmode="numeric"
+               pattern="[0-9]{4}"
+               placeholder="1234">
+
+        <br><br>
+
+        <label for="payment-card-expiration">Expiration:</label>
+
+        <input type="text"
+               id="payment-card-expiration"
+               placeholder="MM/YYYY">
+
+        <br><br>
+
+        <button type="button" id="btn-save-payment-method">
+            Save Payment Method
+        </button>
+
+        <p id="payment-method-message" aria-live="polite"></p>
+
+    </div>
+
+    <hr>
+
+    <!-- =========================================================
+         CLIENT: VIEW BILLS AND MAKE PAYMENTS
     ========================================================== -->
 
     <div id="client-billing-panel">
@@ -761,17 +1065,37 @@
                     <th>Bill Date</th>
                     <th>Total Amount</th>
                     <th>Status</th>
-                    <th>Payment</th>
+                    <th>Actions</th>
                 </tr>
             </thead>
 
             <tbody id="client-bills-body"></tbody>
         </table>
 
-        <br>
+        <h4>Pay a Bill</h4>
+
+        <label for="client-payment-bill-select">
+            Select Bill:
+        </label>
+
+        <select id="client-payment-bill-select">
+            <option value="">Select an unpaid bill</option>
+        </select>
+
+        <br><br>
+
+        <button type="button" id="btn-pay-client-bill">
+            Pay Using Registered Card
+        </button>
+
+        <p id="client-payment-message" aria-live="polite"></p>
+
+        <hr>
+
+        <h3>Submit a Bill Dispute</h3>
 
         <label for="client-dispute-bill-select">
-            Select a Bill to Dispute:
+            Select Bill:
         </label>
 
         <select id="client-dispute-bill-select">
@@ -780,16 +1104,16 @@
 
         <br><br>
 
-        <label for="client-dispute-reason">Dispute Explanation:</label>
+        <label for="client-dispute-reason">
+            Dispute Explanation:
+        </label>
 
         <br>
 
-        <textarea
-            id="client-dispute-reason"
-            rows="4"
-            cols="60"
-            placeholder="Explain why you are disputing this bill..."
-        ></textarea>
+        <textarea id="client-dispute-reason"
+                  rows="4"
+                  cols="60"
+                  placeholder="Explain which charges you are disputing and why..."></textarea>
 
         <br><br>
 
@@ -797,45 +1121,71 @@
             Submit Bill Dispute
         </button>
 
-        <p id="client-billing-message"></p>
+        <p id="client-billing-message" aria-live="polite"></p>
 
-        <hr>
+    </div>
 
-        <h3>Bill Version History</h3>
+    <hr>
+
+    <!-- =========================================================
+         BILL DETAILS AND COMPLETE BILL HISTORY
+    ========================================================== -->
+
+    <div id="bill-history-section">
+
+        <h3>Bill Details and History</h3>
 
         <label for="bill-history-order-id">Order ID:</label>
 
-        <input
-            type="number"
-            id="bill-history-order-id"
-            min="1"
-            placeholder="Enter order ID"
-        >
+        <input type="number" id="bill-history-order-id"
+               min="1" placeholder="Enter order ID">
 
         <button type="button" id="btn-view-bill-history">
-            View Bill History
+            View Complete Bill History
         </button>
+
+        <div id="bill-history-summary"></div>
+
+        <h4>Bill Versions</h4>
+
+        <div id="bill-history-container">
+            Select an order to view its bill history.
+        </div>
+
+        <h4>Selected Bill Details</h4>
+
+        <div id="bill-detail-summary"></div>
 
         <table>
             <thead>
                 <tr>
-                    <th>Bill ID</th>
-                    <th>Version</th>
-                    <th>Bill Date</th>
-                    <th>Subtotal</th>
-                    <th>Adjustments</th>
-                    <th>Total</th>
-                    <th>Status</th>
-                    <th>Notes</th>
+                    <th>Type</th>
+                    <th>Description</th>
+                    <th>Quantity</th>
+                    <th>Unit Price</th>
+                    <th>Line Total</th>
                 </tr>
             </thead>
 
-            <tbody id="bill-history-body"></tbody>
+            <tbody id="bill-detail-items-body"></tbody>
         </table>
+
+        <h4>Billing Events</h4>
+
+        <div id="bill-detail-events"></div>
+
+        <h4>Disputes and Responses</h4>
+
+        <div id="bill-detail-disputes"></div>
+
+        <h4>Payment Records</h4>
+
+        <div id="bill-detail-payments"></div>
 
     </div>
 
 </section>
+
 
 
 

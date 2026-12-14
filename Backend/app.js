@@ -14,16 +14,13 @@ app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 
-// Ensure uploads directory exists
 const uploadDir = path.join(__dirname, 'uploads');
 if (!fs.existsSync(uploadDir)) {
     fs.mkdirSync(uploadDir, { recursive: true });
 }
 app.use('/uploads', express.static(uploadDir));
 
-// Multer config for up to 5 project photos
 const storage = multer.diskStorage({
-
     destination: (req, file, cb) => {
         fs.mkdirSync(uploadDir, { recursive: true });
         cb(null, uploadDir);
@@ -32,11 +29,8 @@ const storage = multer.diskStorage({
 });
 const upload = multer({ storage, limits: { files: 5 } });
 
-// =====================================================================
 // Dylan routes: Auth, Catalog, Project Requests, Queries #1,2,4,6,7
-// =====================================================================
 
-// 1. Client Registration & Sign-In
 app.post('/register', async (req, res) => {
     try {
         const db = dbService.getDbServiceInstance();
@@ -60,7 +54,6 @@ app.post('/signin', async (req, res) => {
     }
 });
 
-// 2. Flooring Product Catalog CRUD
 app.get('/products', async (req, res) => {
     try {
         const db = dbService.getDbServiceInstance();
@@ -101,7 +94,6 @@ app.delete('/products/:id', async (req, res) => {
     }
 });
 
-// 3. Multi-Room Flooring Project Requests
 app.post('/requests', upload.array('photos', 5), async (req, res) => {
     try {
         const db = dbService.getDbServiceInstance();
@@ -122,7 +114,6 @@ app.get('/requests', async (req, res) => {
     }
 });
 
-// 4. Dylan Dashboard Queries (#1, #2, #4, #6, #7)
 app.get('/dashboard/q1', async (req, res) => {
     try {
         const data = await dbService.getDbServiceInstance().q1BestCustomers();
@@ -172,13 +163,7 @@ app.get('/dashboard/q7', async (req, res) => {
 // Mhahim: Quotes, Orders, Billing, Queries #3, #5, #8, #9, #10
 // =====================================================================
 
-
-
-// ============================================================
 // ISSUE #7: ITEMIZED QUOTE BUILDER API ROUTES
-// ============================================================
-
-// Retrieve complete details for one project request.
 app.get('/requests/:id', async (req, res) => {
     try {
         const db = dbService.getDbServiceInstance();
@@ -201,7 +186,23 @@ app.get('/requests/:id', async (req, res) => {
     }
 });
 
-// Create and save an itemized flooring quote.
+app.get('/requests/:id/negotiation-history', async (req, res) => {
+    try {
+        const data = await db.getNegotiationTimeline(req.params.id);
+
+        res.json({
+            success: true,
+            data
+        });
+
+    } catch (err) {
+        res.status(500).json({
+            success: false,
+            error: err.message
+        });
+    }
+});
+
 app.post('/quotes', async (req, res) => {
     try {
         const db = dbService.getDbServiceInstance();
@@ -221,11 +222,6 @@ app.post('/quotes', async (req, res) => {
     }
 });
 
-
-
-
-
-// Get every quote version for a request.
 app.get('/requests/:id/quote-history', async (req, res) => {
     try {
         const data = await db.getQuoteHistory(req.params.id);
@@ -235,7 +231,6 @@ app.get('/requests/:id/quote-history', async (req, res) => {
     }
 });
 
-// Get the negotiation conversation for a request.
 app.get('/requests/:id/negotiation', async (req, res) => {
     try {
         const data = await db.getNegotiationMessages(req.params.id);
@@ -245,7 +240,6 @@ app.get('/requests/:id/negotiation', async (req, res) => {
     }
 });
 
-// Add a client message/counteroffer or contractor response.
 app.post('/negotiation/messages', async (req, res) => {
     try {
         const result = await db.addNegotiationMessage(req.body);
@@ -255,7 +249,6 @@ app.post('/negotiation/messages', async (req, res) => {
     }
 });
 
-// Client accepts or rejects the current quote.
 app.post('/quotes/decision', async (req, res) => {
     try {
         const result = await db.decideQuote(req.body);
@@ -265,27 +258,47 @@ app.post('/quotes/decision', async (req, res) => {
     }
 });
 
-// Cancel a project request.
-app.post('/requests/:id/cancel', async (req, res) => {
+app.post('/requests/:id/reject', async (req, res) => {
     try {
-        const result = await db.cancelNegotiation(req.params.id);
-        res.json({ success: true, data: result });
+        const result = await db.rejectProjectRequest(
+            req.params.id,
+            req.body.reason
+        );
+
+        res.json({
+            success: true,
+            data: result
+        });
+
     } catch (err) {
-        res.status(400).json({ success: false, error: err.message });
+        res.status(400).json({
+            success: false,
+            error: err.message
+        });
     }
 });
 
+app.post('/requests/:id/cancel', async (req, res) => {
+    try {
+        const result = await db.cancelNegotiation(
+            req.params.id,
+            req.body.message_text || req.body.reason || ''
+        );
 
+        res.json({
+            success: true,
+            data: result
+        });
 
+    } catch (err) {
+        res.status(400).json({
+            success: false,
+            error: err.message
+        });
+    }
+});
 
-
-
-
-// =====================================================================
 // ISSUE #9: FLOORING ORDERS & INSTALLATION TRACKING
-// =====================================================================
-
-// Retrieve all flooring orders.
 app.get('/orders', async (req, res) => {
     try {
         const data = await db.getAllOrders();
@@ -302,7 +315,6 @@ app.get('/orders', async (req, res) => {
     }
 });
 
-// Retrieve one order, including its rooms and materials.
 app.get('/orders/:id', async (req, res) => {
     try {
         const data = await db.getOrderDetails(req.params.id);
@@ -326,7 +338,6 @@ app.get('/orders/:id', async (req, res) => {
     }
 });
 
-// Update installation progress, actual material usage, and completion.
 app.put('/orders/:id/installation', async (req, res) => {
     try {
         const data = await db.updateOrderInstallation(
@@ -347,25 +358,15 @@ app.put('/orders/:id/installation', async (req, res) => {
 });
 
 
-
-// =====================================================================
 // ISSUE #10: BILLING & PAYMENT ROUTES
-// =====================================================================
-
-
-// Generate a bill for a completed order.
-app.post('/orders/:id/bills', async (req, res) => {
+app.get('/clients/:clientId/payment-method', async (req, res) => {
     try {
-        const data = await db.createBill(
-            req.params.id,
-            req.body
-        );
+        const data = await db.getClientPaymentMethod(req.params.clientId);
 
-        res.status(201).json({
+        res.json({
             success: true,
             data
         });
-
     } catch (err) {
         res.status(400).json({
             success: false,
@@ -374,8 +375,44 @@ app.post('/orders/:id/bills', async (req, res) => {
     }
 });
 
+app.put('/clients/:clientId/payment-method', async (req, res) => {
+    try {
+        const data = await db.saveClientPaymentMethod(
+            req.params.clientId,
+            req.body
+        );
 
-// Retrieve the current bills for Anna's billing interface.
+        res.json({
+            success: true,
+            data
+        });
+    } catch (err) {
+        res.status(400).json({
+            success: false,
+            error: err.message
+        });
+    }
+});
+
+app.post('/bill-disputes/:id/respond', async (req, res) => {
+    try {
+        const data = await db.respondToBillDispute(
+            req.params.id,
+            req.body
+        );
+
+        res.status(201).json({
+            success: true,
+            data
+        });
+    } catch (err) {
+        res.status(400).json({
+            success: false,
+            error: err.message
+        });
+    }
+});
+
 app.get('/bills', async (req, res) => {
     try {
         const data = await db.getAllBills();
@@ -393,8 +430,6 @@ app.get('/bills', async (req, res) => {
     }
 });
 
-
-// Retrieve an individual bill and its history-related records.
 app.get('/bills/:id', async (req, res) => {
     try {
         const data = await db.getBillDetails(req.params.id);
@@ -419,8 +454,6 @@ app.get('/bills/:id', async (req, res) => {
     }
 });
 
-
-// Retrieve every bill version for an order.
 app.get('/orders/:id/bill-history', async (req, res) => {
     try {
         const data = await db.getBillHistory(req.params.id);
@@ -438,8 +471,6 @@ app.get('/orders/:id/bill-history', async (req, res) => {
     }
 });
 
-
-// Retrieve bills belonging to a particular client.
 app.get('/clients/:clientId/bills', async (req, res) => {
     try {
         const data = await db.getClientBills(req.params.clientId);
@@ -458,7 +489,6 @@ app.get('/clients/:clientId/bills', async (req, res) => {
 });
 
 
-// Create a revised bill version.
 app.post('/bills/:id/revise', async (req, res) => {
     try {
         const data = await db.reviseBill(
@@ -480,7 +510,6 @@ app.post('/bills/:id/revise', async (req, res) => {
 });
 
 
-// Client submits a bill dispute.
 app.post('/bills/disputes', async (req, res) => {
     try {
         const data = await db.createBillDispute(req.body);
@@ -498,8 +527,6 @@ app.post('/bills/disputes', async (req, res) => {
     }
 });
 
-
-// Anna views submitted bill disputes.
 app.get('/bill-disputes', async (req, res) => {
     try {
         const data = await db.getBillDisputes();
@@ -517,20 +544,17 @@ app.get('/bill-disputes', async (req, res) => {
     }
 });
 
-
-// Anna responds to a bill dispute.
 app.post('/bill-disputes/:id/respond', async (req, res) => {
     try {
         const data = await db.respondToBillDispute(
             req.params.id,
-            req.body.response
+            req.body
         );
 
-        res.json({
+        res.status(201).json({
             success: true,
             data
         });
-
     } catch (err) {
         res.status(400).json({
             success: false,
@@ -540,19 +564,19 @@ app.post('/bill-disputes/:id/respond', async (req, res) => {
 });
 
 
-// Client records payment for a bill.
 app.post('/bills/:id/pay', async (req, res) => {
     try {
         const data = await db.recordBillPayment({
             bill_id: req.params.id,
-            client_id: req.body.client_id
+            client_id: req.body.client_id,
+            simulate_result: req.body.simulate_result,
+            simulate_failure: req.body.simulate_failure
         });
 
         res.json({
             success: true,
             data
         });
-
     } catch (err) {
         res.status(400).json({
             success: false,
@@ -560,16 +584,11 @@ app.post('/bills/:id/pay', async (req, res) => {
         });
     }
 });
-
-
-
 
 app.use((err, req, res, next) => {
     console.error('Server error:', err);
     res.status(err.status || 500).json({ success: false, error: err.message });
 });
-
-
 
 
 const PORT = process.env.PORT || 5050;
