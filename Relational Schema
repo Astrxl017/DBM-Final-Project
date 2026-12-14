@@ -1,0 +1,25 @@
+Clients (client_id, first_name, last_name, address, phone, email, password_hash, credit_card_number, credit_card_expiration, credit_card_cvv, registered_at) Unique: email
+
+FlooringProducts (product_id, product_name, category, brand, material_style, color, unit_price, pricing_unit, dimensions, sqft_per_box, description)
+
+ProjectRequests (request_id, client_id, service_address, preferred_start_date, preferred_end_date, proposed_budget, total_requested_sqft, notes, status, rejection_reason, created_at) Foreign Key: client_id REFERENCES Clients(client_id)
+
+RequestRooms (room_id, request_id, room_name, length_ft, width_ft, square_footage, product_id, current_flooring_type, removal_required, installation_preference) Foreign Keys: request_id REFERENCES ProjectRequests(request_id), product_id REFERENCES FlooringProducts(product_id)
+
+RequestPhotos (photo_id, request_id, photo_url, uploaded_at) Foreign Key: request_id REFERENCES ProjectRequests(request_id)
+
+Quotes (quote_id, request_id, version_number, waste_percentage, estimated_material_cost, estimated_labor_cost, other_charges_discounts, total_quoted_price, proposed_install_date, note, status, created_at) Foreign Key: request_id REFERENCES ProjectRequests(request_id)
+
+QuoteItems (item_id, quote_id, room_id, product_id, item_type, description, quantity, unit_cost, subtotal) Foreign Keys: quote_id REFERENCES Quotes(quote_id), room_id REFERENCES RequestRooms(room_id), product_id REFERENCES FlooringProducts(product_id)
+
+NegotiationMessages (message_id, request_id, quote_id, sender, message_text, proposed_price, created_at) Foreign Keys: request_id REFERENCES ProjectRequests(request_id), quote_id REFERENCES Quotes(quote_id)
+
+Orders (order_id, request_id, accepted_quote_id, client_id, service_address, agreed_price, scheduled_install_date, actual_install_date, completion_date, completion_notes, status) Foreign Keys: request_id REFERENCES ProjectRequests(request_id) (Unique), accepted_quote_id REFERENCES Quotes(quote_id) (Unique), client_id REFERENCES Clients(client_id)
+
+OrderMaterials (order_material_id, order_id, product_id, estimated_quantity, actual_quantity_used, unit_price) Foreign Keys: order_id REFERENCES Orders(order_id), product_id REFERENCES FlooringProducts(product_id)
+
+Bills (bill_id, order_id, version_number, base_amount, adjustments_amount, total_amount, adjustment_reason, status, generated_at) Foreign Key: order_id REFERENCES Orders(order_id)
+
+BillDisputes (dispute_id, bill_id, client_id, dispute_reason, contractor_response, created_at, responded_at) Foreign Keys: bill_id REFERENCES Bills(bill_id), client_id REFERENCES Clients(client_id)
+
+Payments (payment_id, bill_id, client_id, amount_paid, paid_at) Foreign Keys: bill_id REFERENCES Bills(bill_id) (Unique), client_id REFERENCES Clients(client_id)
