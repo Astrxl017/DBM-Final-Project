@@ -1,0 +1,112 @@
+flowchart TD
+    
+    classDef entity fill:#d3d3d3,stroke:#333,stroke-width:2px,color:#000,font-weight:bold;
+    classDef rel fill:#e0e0e0,stroke:#333,stroke-width:2px,color:#000,font-weight:bold;
+    classDef attr fill:#f5f5f5,stroke:#555,stroke-width:1px,color:#000;
+
+    %% ENTITIES (Rectangles)
+    CLIENTS["CLIENTS"]:::entity
+    PRODUCTS["FLOORING_PRODUCTS"]:::entity
+    REQUESTS["PROJECT_REQUESTS"]:::entity
+    ROOMS["REQUEST_ROOMS"]:::entity
+    PHOTOS["REQUEST_PHOTOS"]:::entity
+    QUOTES["QUOTES"]:::entity
+    QITEMS["QUOTE_ITEMS"]:::entity
+    MESSAGES["NEGOTIATION_MESSAGES"]:::entity
+    ORDERS["ORDERS"]:::entity
+    BILLS["BILLS"]:::entity
+    DISPUTES["BILL_DISPUTES"]:::entity
+    PAYMENTS["PAYMENTS"]:::entity
+
+    %% RELATIONSHIPS (Diamonds)
+    R_SUBMIT{"Submits"}:::rel
+    R_CONTAINS{"ContainsRoom"}:::rel
+    R_SELECTS{"SelectsProduct"}:::rel
+    R_ATTACH{"AttachesPhoto"}:::rel
+    R_QUOTED{"ReceivesQuote"}:::rel
+    R_HASITEM{"HasLineItem"}:::rel
+    R_ITEMPROD{"PricesProduct"}:::rel
+    R_ITEMROOM{"AppliesToRoom"}:::rel
+    R_MSG_REQ{"HasMessage"}:::rel
+    R_MSG_QUOTE{"ReferencesQuote"}:::rel
+    R_CONVERTS{"ConvertsTo"}:::rel
+    R_ACCEPTED{"AcceptedAs"}:::rel
+    R_PLACES{"PlacesOrder"}:::rel
+    R_USESMAT{"UsesMaterial"}:::rel
+    R_BILLED{"BilledVia"}:::rel
+    R_DISPUTED{"DisputedVia"}:::rel
+    R_RAISES{"RaisesDispute"}:::rel
+    R_PAIDBY{"PaidBy"}:::rel
+    R_MAKES{"MakesPayment"}:::rel
+
+
+    CLIENTS --- R_SUBMIT
+    REQUESTS ==> R_SUBMIT
+
+    REQUESTS === R_CONTAINS
+    ROOMS ==> R_CONTAINS
+
+    PRODUCTS --- R_SELECTS
+    ROOMS ==> R_SELECTS
+
+    REQUESTS --- R_ATTACH
+    PHOTOS ==> R_ATTACH
+
+    REQUESTS --- R_QUOTED
+    QUOTES ==> R_QUOTED
+
+    QUOTES === R_HASITEM
+    QITEMS ==> R_HASITEM
+
+    PRODUCTS --- R_ITEMPROD
+    QITEMS --> R_ITEMPROD
+
+    ROOMS --- R_ITEMROOM
+    QITEMS --> R_ITEMROOM
+
+    REQUESTS --- R_MSG_REQ
+    MESSAGES ==> R_MSG_REQ
+
+    QUOTES --- R_MSG_QUOTE
+    MESSAGES --> R_MSG_QUOTE
+
+    REQUESTS --> R_CONVERTS
+    ORDERS ==> R_CONVERTS
+
+    QUOTES --> R_ACCEPTED
+    ORDERS ==> R_ACCEPTED
+
+    CLIENTS --- R_PLACES
+    ORDERS ==> R_PLACES
+
+    ORDERS ===|est_qty, actual_qty, unit_price| R_USESMAT
+    PRODUCTS --- R_USESMAT
+
+    ORDERS --- R_BILLED
+    BILLS ==> R_BILLED
+
+    BILLS --- R_DISPUTED
+    DISPUTES ==> R_DISPUTED
+
+    CLIENTS --- R_RAISES
+    DISPUTES ==> R_RAISES
+
+    BILLS --> R_PAIDBY
+    PAYMENTS ==> R_PAIDBY
+
+    CLIENTS --- R_MAKES
+    PAYMENTS ==> R_MAKES
+
+    %% PRIMARY KEY ATTRIBUTES 
+    A_CID(["<u>client_id</u>, first_name, last_name, address, phone, email, password_hash, cc_num, cc_exp, cc_cvv, registered_at"]):::attr --- CLIENTS
+    A_PID(["<u>product_id</u>, product_name, category, brand, material_style, color, unit_price, pricing_unit, dimensions, sqft_per_box, description"]):::attr --- PRODUCTS
+    A_RID(["<u>request_id</u>, service_address, preferred_start_date, preferred_end_date, proposed_budget, total_requested_sqft, notes, status, rejection_reason, created_at"]):::attr --- REQUESTS
+    A_RMID(["<u>room_id</u>, room_name, length_ft, width_ft, square_footage, current_flooring_type, removal_required, installation_preference"]):::attr --- ROOMS
+    A_PHID(["<u>photo_id</u>, photo_url, uploaded_at"]):::attr --- PHOTOS
+    A_QID(["<u>quote_id</u>, version_number, waste_percentage, estimated_material_cost, estimated_labor_cost, other_charges_discounts, total_quoted_price, proposed_install_date, note, status, created_at"]):::attr --- QUOTES
+    A_QIID(["<u>item_id</u>, item_type, description, quantity, unit_cost, subtotal"]):::attr --- QITEMS
+    A_MID(["<u>message_id</u>, sender, message_text, proposed_price, created_at"]):::attr --- MESSAGES
+    A_OID(["<u>order_id</u>, service_address, agreed_price, scheduled_install_date, actual_install_date, completion_date, completion_notes, status"]):::attr --- ORDERS
+    A_BID(["<u>bill_id</u>, version_number, base_amount, adjustments_amount, total_amount, adjustment_reason, status, generated_at"]):::attr --- BILLS
+    A_DID(["<u>dispute_id</u>, dispute_reason, contractor_response, created_at, responded_at"]):::attr --- DISPUTES
+    A_PYID(["<u>payment_id</u>, amount_paid, paid_at"]):::attr --- PAYMENTS
